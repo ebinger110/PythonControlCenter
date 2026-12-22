@@ -70,6 +70,7 @@ class LogPage(QWidget):
         self._pending_refresh = False
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
+        self._debounce.setInterval(400)
         self._debounce.timeout.connect(self.refresh)
         self._build_ui()
         self.refresh()
@@ -102,7 +103,7 @@ class LogPage(QWidget):
         self.ed_end.dateChanged.connect(self._schedule_refresh)
         self.sp_limit = QSpinBox()
         self.sp_limit.setRange(50, 5000)
-        self.sp_limit.setValue(500)
+        self.sp_limit.setValue(200)
         self.sp_limit.setPrefix("条数 ")
         self.sp_limit.valueChanged.connect(self._schedule_refresh)
         bar.addWidget(self.cb_program)
@@ -147,13 +148,16 @@ class LogPage(QWidget):
         table.setHorizontalHeaderLabels(["时间", "程序", "分类", "级别", "内容"])
         table.verticalHeader().setVisible(False)
         table.setEditTriggers(QTableWidget.NoEditTriggers)
-        for col in range(4):
-            table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        # 固定列宽，避免 ResizeToContents 对上千行长日志逐行测量导致卡顿
+        for col, width in enumerate((155, 130, 90, 70)):
+            table.horizontalHeader().setSectionResizeMode(col, QHeaderView.Fixed)
+            table.setColumnWidth(col, width)
         table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
+        table.verticalHeader().setDefaultSectionSize(26)
         return table
 
     def _schedule_refresh(self, *_args) -> None:
-        self._debounce.start(250)
+        self._debounce.start()
 
     def _update_program_filter(self) -> None:
         current = self.cb_program.currentText()
@@ -210,16 +214,19 @@ class LogPage(QWidget):
         kind, data = payload
         if kind == "search":
             rows, db_rows, size = data
-            self.tbl_file.setRowCount(len(rows))
-            for i, r in enumerate(rows):
-                for col, val in enumerate((r["time"], r["program"], r["category"],
-                                           r["level"], r["message"])):
-                    self.tbl_file.setItem(i, col, QTableWidgetItem(val))
-            self.tbl_db.setRowCount(len(db_rows))
-            for i, r in enumerate(db_rows):
-                for col, val in enumerate((r["created_at"], r["program_name"], r["category"],
-                                           r["level"], r["message"])):
-                    self.tbl_db.setItem(i, col, QTableWidgetItem(val))
+            for table, items in ((self.tbl_file, rows), (self.tbl_db, db_rows)):
+                table.setUpdatesEnabled(False)
+                try:
+                    table.setRowCount(len(items))
+                    for i, r in enumerate(items):
+                        values = (r["time"], r["program"], r["category"],
+                                  r["level"], r["message"]) if table is self.tbl_file else (
+                                  r["created_at"], r["program_name"], r["category"],
+                                  r["level"], r["message"])
+                        for col, val in enumerate(values):
+                            table.setItem(i, col, QTableWidgetItem(str(val)))
+                finally:
+                    table.setUpdatesEnabled(True)
             self.lbl_size.setText(f"日志目录大小：{format_bytes(size)}")
             if self._pending_refresh:
                 self._pending_refresh = False

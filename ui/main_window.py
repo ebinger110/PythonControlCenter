@@ -291,7 +291,7 @@ class MainWindow(QMainWindow):
         elif current is self.logs:
             import time
             now = time.monotonic()
-            if now - self._last_logs_refresh >= 6.0:
+            if now - self._last_logs_refresh >= 15.0:
                 self._last_logs_refresh = now
                 self.logs.refresh()
         elif current is self.batch:

@@ -201,6 +201,7 @@ class ProcessManager(QObject):
         # 统一给子进程注入 UTF-8 输出编码，不修改用户原脚本
         env = proc.processEnvironment()
         env.insert("PYTHONIOENCODING", "utf-8")
+        env.insert("PYTHONUNBUFFERED", "1")  # 单个 .py 运行时 print 立即写入日志，不等缓冲区满
         proc.setProcessEnvironment(env)
         proc.started.connect(lambda _p=proc, e=entry: self._on_started(e))
         proc.finished.connect(

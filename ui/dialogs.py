@@ -44,8 +44,14 @@ class ProgramDialog(QDialog):
         path_row.addWidget(self.ed_path, 1)
         path_row.addWidget(btn_path)
 
-        self.ed_interp = QLineEdit()
-        self.ed_interp.setPlaceholderText("留空则使用默认 Python 环境")
+        self.ed_interp = QComboBox()
+        self.ed_interp.setEditable(True)
+        self.ed_interp.setPlaceholderText("留空使用默认环境，或从下拉框选择已识别环境")
+        self.ed_interp.addItem("", "")
+        for env in self.db.list_environments():
+            label = f"{env['name']} · {env['version'] or '版本未知'}"
+            self.ed_interp.addItem(label, env["python_path"])
+        self.ed_interp.setCurrentIndex(0)
         btn_interp = QPushButton("浏览...")
         btn_interp.clicked.connect(lambda: self._browse(self.ed_interp, "选择 python.exe", "python"))
         interp_row = QHBoxLayout()
@@ -136,7 +142,15 @@ class ProgramDialog(QDialog):
             path, _ = QFileDialog.getOpenFileName(
                 self, title, filter="程序文件 (*.py *.pyw *.bat *.cmd *.exe *.lnk);;所有文件 (*)")
         if path:
-            target.setText(safe_path_text(path))
+            text = safe_path_text(path)
+            if isinstance(target, QComboBox):
+                idx = target.findData(text)
+                if idx >= 0:
+                    target.setCurrentIndex(idx)
+                else:
+                    target.setCurrentText(text)
+            else:
+                target.setText(text)
             if target is self.ed_path and not self.ed_name.text():
                 self.ed_name.setText(Path(path).stem)
 
@@ -145,7 +159,12 @@ class ProgramDialog(QDialog):
         self.ed_name.setText(p.get("display_name", ""))
         self.ed_original.setText(p.get("original_name", ""))
         self.ed_path.setText(p.get("path", ""))
-        self.ed_interp.setText(p.get("interpreter", ""))
+        interp = p.get("interpreter", "") or ""
+        idx = self.ed_interp.findData(interp)
+        if idx >= 0:
+            self.ed_interp.setCurrentIndex(idx)
+        else:
+            self.ed_interp.setCurrentText(interp)
         self.ed_args.setText(p.get("arguments", ""))
         self.ed_workdir.setText(p.get("working_dir", ""))
         self.ed_notes.setText(p.get("notes", ""))
@@ -172,6 +191,21 @@ class ProgramDialog(QDialog):
         if not Path(path).exists():
             QMessageBox.warning(self, "路径无效", f"程序文件不存在：\n{path}")
             return
+        idx = self.ed_interp.currentIndex()
+        item_text = self.ed_interp.itemText(idx) if idx >= 0 else ""
+        item_data = self.ed_interp.itemData(idx) if idx >= 0 else None
+        shown = self.ed_interp.currentText().strip()
+        # 选中下拉项时取真实路径，手动输入时取输入文本
+        interp_text = str(item_data) if (item_data and shown == item_text) else shown
+        interp = safe_path_text(interp_text) if interp_text else ""
+        if interp_text and not Path(interp).is_file():
+            QMessageBox.warning(
+                self, "解释器路径无效",
+                f"找不到 Python 解释器：{interp_text}\n\n"
+                "请从下拉框直接选择已识别的环境，或点「浏览...」选择完整的 python.exe。\n"
+                "不要只填相对路径（例如 Python312\\python.exe）。",
+            )
+            return
         old_autostart = bool(self.program.get("auto_start", 0))
         new_autostart = self.cb_autostart.isChecked()
         if new_autostart and not old_autostart:
@@ -188,7 +222,7 @@ class ProgramDialog(QDialog):
             "display_name": name,
             "original_name": self.ed_original.text().strip() or Path(path).name,
             "path": path,
-            "interpreter": safe_path_text(self.ed_interp.text().strip()),
+            "interpreter": interp,
             "arguments": self.ed_args.text().strip(),
             "working_dir": safe_path_text(self.ed_workdir.text().strip()),
             "category": self.cb_category.currentText(),
