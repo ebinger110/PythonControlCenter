@@ -99,6 +99,18 @@ def is_under(child: str | Path, parent: str | Path) -> bool:
         return False
 
 
+def fallback_python() -> str:
+    """返回可作为兜底解释器的真实 python.exe；打包后绝不返回 EXE 自身。"""
+    if is_frozen():
+        import shutil
+        for name in ("python.exe", "python"):
+            found = shutil.which(name)
+            if found and Path(found).is_file() and Path(found).name.lower() != "pythoncontrolcenter.exe":
+                return safe_path_text(found)
+        return ""
+    return sys.executable
+
+
 def to_long_path(path: str | Path) -> str:
     """给超长 Windows 路径加 \\\\?\\ 前缀，避免 260 字符限制。"""
     text = str(path)

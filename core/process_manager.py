@@ -20,7 +20,7 @@ import psutil
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
 from .database import now_str
-from .paths import safe_path_text
+from .paths import fallback_python, safe_path_text
 
 ACTIVE_STATUSES = ("starting", "running", "stopping")
 FAILED_STATUSES = ("launch_failed", "crashed")
@@ -111,7 +111,7 @@ class ProcessManager(QObject):
         for env in self.db.list_environments():
             if env["is_default"] and Path(env["python_path"]).is_file():
                 return env["python_path"]
-        return sys.executable
+        return fallback_python()
 
     def build_command(self, program: dict) -> tuple[str, list[str], str]:
         """返回 (可执行程序, 参数列表, 工作目录)。"""
@@ -172,6 +172,14 @@ class ProcessManager(QObject):
             exe, args, workdir = self.build_command(program)
         except Exception as exc:
             reason = f"构建启动命令失败：{exc}"
+            self.log.exception(name, reason, pid)
+            self._mark_failed(pid, program, reason, "launch_failed")
+            return False
+
+        # 防止打包版在未设置默认环境时把管理中心 EXE 当成 Python 解释器
+        if not exe or Path(exe).name.lower() == "pythoncontrolcenter.exe":
+            reason = ("未设置有效的 Python 解释器：请先在「环境管理」自动识别并设为默认环境，"
+                      "或在本程序的「Python 解释器」中明确指定 python.exe")
             self.log.exception(name, reason, pid)
             self._mark_failed(pid, program, reason, "launch_failed")
             return False

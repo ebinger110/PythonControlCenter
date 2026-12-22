@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from .database import Database, now_str
-from .paths import EXCLUDED_DIR_NAMES, safe_path_text
+from .paths import EXCLUDED_DIR_NAMES, fallback_python, safe_path_text
 
 STARTUPINFO_FLAGS = 0x08000000  # CREATE_NO_WINDOW，避免闪烁控制台窗口
 
@@ -238,7 +238,7 @@ class EnvironmentManager:
 
     def check_dependencies(self, interpreter: str, script_path: str | None = None) -> list[dict]:
         """检查脚本附近 requirements.txt 的依赖是否齐全（只读，不安装/卸载）。"""
-        py = interpreter or self.db.get_setting("default_python", "") or sys.executable
+        py = interpreter or self.db.get_setting("default_python", "") or fallback_python()
         req_files = []
         if script_path:
             directory = Path(script_path).parent
