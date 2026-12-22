@@ -16,6 +16,7 @@ class MonitorPage(QWidget):
     stop_requested = Signal(int)
     force_stop_requested = Signal(int)
     live_log_requested = Signal(int)
+    kill_all_python_requested = Signal()
 
     def __init__(self, db, pm, parent=None):
         super().__init__(parent)
@@ -45,10 +46,14 @@ class MonitorPage(QWidget):
         summary.addWidget(self.lbl_mem)
         summary.addStretch()
         summary.addWidget(self.lbl_hint)
+        btn_kill = IconButton("结束所有 Python 进程", object_name="Danger")
+        btn_kill.setToolTip("释放被占用的端口：结束所有 python.exe / pythonw.exe，执行前会确认")
+        btn_kill.clicked.connect(self.kill_all_python_requested.emit)
         btn_log = IconButton("实时日志", object_name="Primary")
         btn_log.clicked.connect(self._open_live_log)
         btn_refresh = IconButton("立即刷新")
         btn_refresh.clicked.connect(self.refresh)
+        summary.addWidget(btn_kill)
         summary.addWidget(btn_log)
         summary.addWidget(btn_refresh)
         root.addLayout(summary)

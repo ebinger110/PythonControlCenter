@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import time
@@ -498,6 +499,120 @@ class ProcessManager(QObject):
 
     def force_stop(self, program_id: int) -> bool:
         return self.stop_program(program_id, force=True, reason="超时强制停止")
+
+    # ---------------- 一键结束所有 Python 进程（解除端口占用） ----------------
+
+    @staticmethod
+    def _is_python_exe(name: str) -> bool:
+        n = (name or "").lower()
+        return n.startswith("python") and n.endswith(".exe")
+
+    def _protected_pids(self) -> set[int]:
+        """绝不结束管理中心自身及其父进程链（源码模式下管理中心也是 python.exe）。"""
+        protected = {os.getpid()}
+        try:
+            for parent in psutil.Process(os.getpid()).parents():
+                protected.add(parent.pid)
+        except Exception:
+            pass
+        main_file = str(Path(__file__).resolve().parent.parent / "main.py").lower()
+        try:
+            for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+                try:
+                    cmd = " ".join(proc.info.get("cmdline") or []).lower()
+                    # 只保护本管理中心入口，不保护使用该环境解释器的用户程序
+                    if "pythoncontrolcenter.exe" in cmd or (main_file and main_file in cmd):
+                        protected.add(proc.info["pid"])
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return protected
+
+    def list_python_processes(self) -> list[dict]:
+        """列出可被「一键结束所有 Python 进程」影响的进程，供确认弹窗展示。"""
+        protected = self._protected_pids()
+        result = []
+        try:
+            for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+                try:
+                    name = proc.info.get("name") or ""
+                    if not self._is_python_exe(name):
+                        continue
+                    cmd = " ".join(proc.info.get("cmdline") or [])
+                    result.append({
+                        "pid": proc.info["pid"], "name": name,
+                        "cmdline": cmd[:200], "protected": proc.info["pid"] in protected,
+                    })
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return result
+
+    def kill_all_python_processes(self) -> dict:
+        """结束所有 python.exe / pythonw.exe 进程，释放被占用的端口。
+
+        安全边界：
+        - 排除管理中心自身及父进程链；
+        - 本中心管理的程序走安全进程树停止并标记用户主动停止，避免自动重启；
+        - 只处理 Python 可执行文件，不碰其他无关程序。
+        """
+        protected = self._protected_pids()
+        managed_pids = {entry.pid for entry in self._entries.values()
+                        if entry.status in ACTIVE_STATUSES and entry.pid}
+        # 先标记为"用户主动停止"，防止 QProcess finished 后触发自动重启
+        for entry in self._entries.values():
+            if entry.status in ACTIVE_STATUSES:
+                entry.user_stopped = True
+        managed = self.stop_all(force=True, reason="一键结束所有 Python 进程")
+
+        targets: list[psutil.Process] = []
+        try:
+            for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+                try:
+                    pid = proc.info["pid"]
+                    if pid in protected or pid in managed_pids:
+                        continue
+                    if not self._is_python_exe(proc.info.get("name") or ""):
+                        continue
+                    targets.append(proc)
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+        terminated = 0
+        for proc in targets:
+            try:
+                proc.terminate()
+                terminated += 1
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+            except Exception:
+                continue
+
+        deadline = time.monotonic() + 1.2
+        survivors = []
+        for proc in targets:
+            try:
+                proc.wait(timeout=max(0.05, deadline - time.monotonic()))
+            except psutil.TimeoutExpired:
+                survivors.append(proc)
+            except Exception:
+                continue
+        for proc in survivors:
+            try:
+                proc.kill()
+            except Exception:
+                continue
+
+        result = {"managed": managed, "other": terminated,
+                  "total": managed + terminated, "protected": len(protected)}
+        self.log.system(
+            f"一键结束所有 Python 进程：管理中心管理 {managed} 个，其他 {terminated} 个"
+            f"（已保护管理中心自身）", "WARN")
+        return result
 
     # ---------------- 批量启动 ----------------
 

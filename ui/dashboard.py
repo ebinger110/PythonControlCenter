@@ -34,6 +34,7 @@ class StatCard(CardFrame):
 class DashboardPage(QWidget):
     quick_launch_all = Signal()
     quick_stop_all = Signal()
+    kill_all_python_requested = Signal()
     refresh_requested = Signal()
     add_program_requested = Signal()
 
@@ -56,12 +57,16 @@ class DashboardPage(QWidget):
         header_row.addStretch()
         self.btn_launch_all = IconButton("一键启动全部", object_name="Primary")
         self.btn_stop_all = IconButton("一键停止全部", object_name="Danger")
+        self.btn_kill_python = IconButton("结束所有 Python 进程", object_name="Danger")
+        self.btn_kill_python.setToolTip("强制结束所有 python.exe / pythonw.exe 以释放端口，会先弹出确认")
         self.btn_refresh = IconButton("刷新程序列表")
         self.btn_add = IconButton("添加新程序", object_name="Success")
-        for btn in (self.btn_launch_all, self.btn_stop_all, self.btn_refresh, self.btn_add):
+        for btn in (self.btn_launch_all, self.btn_stop_all, self.btn_kill_python,
+                    self.btn_refresh, self.btn_add):
             header_row.addWidget(btn)
         self.btn_launch_all.clicked.connect(self.quick_launch_all.emit)
         self.btn_stop_all.clicked.connect(self.quick_stop_all.emit)
+        self.btn_kill_python.clicked.connect(self.kill_all_python_requested.emit)
         self.btn_refresh.clicked.connect(self.refresh_requested.emit)
         self.btn_add.clicked.connect(self.add_program_requested.emit)
         root.addLayout(header_row)

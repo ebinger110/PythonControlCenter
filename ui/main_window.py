@@ -342,6 +342,9 @@ class MainWindow(QMainWindow):
 
         self.dashboard.quick_launch_all.connect(self.launch_all_programs)
         self.dashboard.quick_stop_all.connect(self.stop_all_programs)
+        self.dashboard.kill_all_python_requested.connect(self._kill_all_python)
+        self.monitor_page.kill_all_python_requested.connect(self._kill_all_python)
+        self.batch.kill_all_python_requested.connect(self._kill_all_python)
         self.dashboard.refresh_requested.connect(self.refresh_all)
         self.dashboard.add_program_requested.connect(self.add_program_from_dashboard)
 
@@ -439,6 +442,38 @@ class MainWindow(QMainWindow):
         if reply == QMessageBox.Yes:
             count = self.pm.stop_all(force=False)
             self.log.system(f"一键停止全部，共发出停止指令 {count} 个")
+
+    def _kill_all_python(self) -> None:
+        """一键结束所有 Python 进程以释放被占用的端口（必须二次确认）。"""
+        candidates = self.pm.list_python_processes()
+        targets = [c for c in candidates if not c["protected"]]
+        detail_lines = [f"PID {c['pid']}  {c['name']}  {c['cmdline']}" for c in targets[:30]]
+        if len(targets) > 30:
+            detail_lines.append(f"... 另有 {len(targets) - 30} 个进程未列出")
+        detail = "\n".join(detail_lines) if detail_lines else "当前没有可结束的 Python 进程"
+        reply = QMessageBox.warning(
+            self, "确认结束所有 Python 进程",
+            f"即将结束 {len(targets)} 个 python.exe / pythonw.exe 进程（用于释放被占用的端口）。\n\n"
+            "注意：这会一并结束未在本中心登记的其他 Python 程序，可能中断正在运行的任务。\n"
+            "管理中心自身、非 Python 程序以及系统进程不会被结束。\n\n"
+            "确定继续吗？",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if reply != QMessageBox.Yes:
+            return
+        reply = QMessageBox.question(
+            self, "最后确认",
+            "此操作不可撤销，确定立刻结束上述 Python 进程吗？",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if reply != QMessageBox.Yes:
+            return
+        result = self.pm.kill_all_python_processes()
+        self.refresh_all()
+        QMessageBox.information(
+            self, "已结束",
+            f"结束完成：本中心管理 {result['managed']} 个，其他 Python 进程 {result['other']} 个，"
+            f"共 {result['total']} 个。\n已保护管理中心自身（{result['protected']} 个保护 PID）。")
 
     def _on_state_changed(self, _pid: int, _status: str) -> None:
         self._update_topbar()

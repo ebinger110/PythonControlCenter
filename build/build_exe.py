@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -18,14 +19,20 @@ def main() -> int:
     os.environ["PYINSTALLER_CACHE_DIR"] = "G:\\Temp\\pyinstaller_cache"
     os.environ["PYINSTALLER_CONFIG_DIR"] = "G:\\Temp\\pyinstaller_config"
     os.environ["XDG_CACHE_HOME"] = "G:\\Temp\\xdg_cache"
+    # 打包中间产物放 G 盘临时目录，不污染项目 build/，结束后自动清理
+    workpath = Path("G:/Temp/pcc_build_tmp")
+    workpath.mkdir(parents=True, exist_ok=True)
     from PyInstaller.__main__ import run
-    run([
-        str(BUILD / "PythonControlCenter.spec"),
-        "--distpath", str(BUILD / "dist"),
-        "--workpath", str(BUILD / "tmp"),
-        "--noconfirm",
-        "--clean",
-    ])
+    try:
+        run([
+            str(BUILD / "PythonControlCenter.spec"),
+            "--distpath", str(BUILD / "dist"),
+            "--workpath", str(workpath),
+            "--noconfirm",
+            "--clean",
+        ])
+    finally:
+        shutil.rmtree(workpath, ignore_errors=True)
     exe = BUILD / "dist" / "PythonControlCenter.exe"
     if exe.is_file():
         print("BUILD OK:", exe, f"{exe.stat().st_size / 1024 / 1024:.1f} MB")
