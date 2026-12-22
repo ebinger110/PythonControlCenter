@@ -197,6 +197,11 @@ class ProcessManager(QObject):
         proc.setArguments(args)
         proc.setWorkingDirectory(workdir)
         proc.setProcessChannelMode(QProcess.SeparateChannels)
+        # Windows 服务器默认 GBK 控制台编码会让 print(emoji) 直接抛 UnicodeEncodeError，
+        # 统一给子进程注入 UTF-8 输出编码，不修改用户原脚本
+        env = proc.processEnvironment()
+        env.insert("PYTHONIOENCODING", "utf-8")
+        proc.setProcessEnvironment(env)
         proc.started.connect(lambda _p=proc, e=entry: self._on_started(e))
         proc.finished.connect(
             lambda code, status, _p=proc, e=entry: self._on_finished(e, code, status)
@@ -331,7 +336,7 @@ class ProcessManager(QObject):
             reason = f"正常退出 code={exit_code}"
         else:
             status = "crashed"
-            reason = f"异常退出 code={exit_code} status={exit_status}"
+            reason = f"程序报错退出，退出码={exit_code}（进程已自行结束）"
             entry.failure_reason = reason
 
         entry.status = status
