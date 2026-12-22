@@ -1,0 +1,28 @@
+# Python 虚拟环境与字节码
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# PyInstaller 构建中间产物（保留 build/dist/PythonControlCenter.exe）
+build/tmp/
+
+# 运行时生成的数据与日志（EXE 首次启动会自动重建）
+data/*.db
+data/*.db-wal
+data/*.db-shm
+logs/
+build/dist/config/
+build/dist/data/
+build/dist/logs/
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

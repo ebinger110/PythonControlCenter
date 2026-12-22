@@ -1,0 +1,14 @@
+{
+  "default_python": "",
+  "scan_dirs": [],
+  "batch_launch_interval": 0.8,
+  "log_retention_days": 30,
+  "auto_scan_on_start": false,
+  "refresh_interval_ms": 1500,
+  "theme": "dark_tech",
+  "window_geometry": "",
+  "log_max_bytes": 5242880,
+  "close_ask_on_exit": true,
+  "auto_start_app": false,
+  "log_stdout_to_db": false
+}
