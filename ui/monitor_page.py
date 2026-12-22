@@ -8,13 +8,14 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from .common import IconButton, PageHeader, StatusBadge, format_bytes, format_duration
+from .common import IconButton, PageHeader, StatusBadge, clear_cell_widgets, format_bytes, format_duration
 
 
 class MonitorPage(QWidget):
     start_requested = Signal(int)
     stop_requested = Signal(int)
     force_stop_requested = Signal(int)
+    live_log_requested = Signal(int)
 
     def __init__(self, db, pm, parent=None):
         super().__init__(parent)
@@ -44,8 +45,11 @@ class MonitorPage(QWidget):
         summary.addWidget(self.lbl_mem)
         summary.addStretch()
         summary.addWidget(self.lbl_hint)
-        btn_refresh = IconButton("↻ 立即刷新")
+        btn_log = IconButton("实时日志", object_name="Primary")
+        btn_log.clicked.connect(self._open_live_log)
+        btn_refresh = IconButton("立即刷新")
         btn_refresh.clicked.connect(self.refresh)
+        summary.addWidget(btn_log)
         summary.addWidget(btn_refresh)
         root.addLayout(summary)
 
@@ -59,9 +63,19 @@ class MonitorPage(QWidget):
         for col in range(1, len(headers) - 1):
             self.table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(len(headers) - 1, QHeaderView.Fixed)
-        self.table.setColumnWidth(len(headers) - 1, 132)
-        self.table.verticalHeader().setDefaultSectionSize(34)
+        self.table.setColumnWidth(len(headers) - 1, 140)
+        self.table.verticalHeader().setDefaultSectionSize(36)
         root.addWidget(self.table, 1)
+
+    def _open_live_log(self) -> None:
+        row = self.table.currentRow()
+        if row < 0 or row >= self.table.rowCount():
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(self, "提示", "请先选中一行程序")
+            return
+        item = self.table.item(row, 0)
+        if item is not None:
+            self.live_log_requested.emit(item.data(Qt.UserRole))
 
     def set_metrics(self, metrics: dict[int, dict]) -> None:
         self._metrics = metrics or {}
@@ -94,6 +108,7 @@ class MonitorPage(QWidget):
 
     def refresh(self) -> None:
         programs = self.db.list_programs()
+        clear_cell_widgets(self.table)
         self.table.setRowCount(len(programs))
         total_cpu, total_mem, running = 0.0, 0, 0
         for i, p in enumerate(programs):
@@ -106,7 +121,9 @@ class MonitorPage(QWidget):
             if m:
                 total_cpu += m["cpu"]
                 total_mem += m["memory"]
-            self.table.setItem(i, 0, QTableWidgetItem(p["display_name"]))
+            name_item = QTableWidgetItem(p["display_name"])
+            name_item.setData(Qt.UserRole, pid)
+            self.table.setItem(i, 0, name_item)
             self.table.setCellWidget(i, 1, StatusBadge(st))
             self.table.setItem(i, 2, QTableWidgetItem(str(entry.pid) if entry and entry.pid else "-"))
             self.table.setItem(i, 3, QTableWidgetItem(f"{m['cpu']:.1f}%" if m else "-"))

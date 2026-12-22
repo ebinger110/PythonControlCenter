@@ -50,9 +50,9 @@ class EnvironmentPage(QWidget):
             "不同程序可使用不同的 Python 解释器 — 只检查依赖，绝不自动升级或卸载"))
 
         bar = QHBoxLayout()
-        btn_scan = IconButton("🔍 自动识别系统与虚拟环境", object_name="Primary")
-        btn_add = IconButton("＋ 手动选择 python.exe")
-        btn_check = IconButton("✓ 校验选中环境")
+        btn_scan = IconButton("自动识别系统与虚拟环境", object_name="Primary")
+        btn_add = IconButton("手动选择 python.exe")
+        btn_check = IconButton("校验选中环境")
         btn_default = IconButton("设为默认环境")
         btn_deps = IconButton("检查程序依赖")
         btn_del = IconButton("移除环境", object_name="Danger")
@@ -216,6 +216,6 @@ class EnvironmentPage(QWidget):
             lines.append("未在该程序目录或上级目录找到 requirements.txt，或文件内无依赖声明。")
         else:
             for d in deps:
-                lines.append(f"{'✓ 已安装' if d['installed'] else '✗ 缺失'}  "
+                lines.append(f"{'已安装' if d['installed'] else '缺失'}  "
                              f"{d['name']}" + (f"  ({d['version']})" if d['version'] else ""))
         DependencyDialog(f"依赖检查 · {program['display_name']}", lines, self).exec()

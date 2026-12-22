@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QEvent, QTimer, Qt
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
+    QPushButton, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
 from core.database import Database
@@ -16,27 +16,34 @@ from core.logger import LogCenter
 from core.monitor import Monitor
 from core.paths import APP_TITLE, APP_VERSION, resource_dir
 from core.process_manager import ProcessManager
+from core.webhook import CallbackService
+from .about_page import AboutPage, avatar_pixmap
 from .batch_page import BatchPage
 from .common import PageHeader
 from .dashboard import DashboardPage
 from .dialogs import ExitDialog, ProgramDialog
 from .environment_page import EnvironmentPage
 from .log_page import LogPage
+from .log_viewer import LiveLogWindow
 from .monitor_page import MonitorPage
 from .program_manager import ProgramManagerPage
 from .settings_page import SettingsPage
 from .shortcut_page import ShortcutPage
+from .webhook_page import WebhookPage
 
+# 仅使用 Windows 中文字体（微软雅黑）确定支持的几何符号，避免导航图标显示成方框
 NAV_ITEMS = [
-    ("首页仪表盘", "◈"),
-    ("全部程序", "▤"),
-    ("程序分类", "◫"),
-    ("批量任务", "⚡"),
-    ("运行监控", "◉"),
-    ("日志中心", "≡"),
-    ("快捷方式管理", "⌕"),
-    ("环境管理", "⌘"),
-    ("系统设置", "⚙"),
+    ("首页仪表盘", "◆"),
+    ("全部程序", "▪"),
+    ("程序分类", "◇"),
+    ("批量任务", "▲"),
+    ("运行监控", "◎"),
+    ("日志中心", "▫"),
+    ("快捷方式管理", "▽"),
+    ("环境管理", "●"),
+    ("系统设置", "★"),
+    ("回调推送", "○"),
+    ("关于作者", "☆"),
 ]
 
 
@@ -49,15 +56,25 @@ class MainWindow(QMainWindow):
         interval = int(self.db.get_setting("refresh_interval_ms", "1500") or 1500)
         self.refresh_interval = interval
         self.monitor = Monitor(self.pm, interval, self)
+        self.callback = CallbackService(self.db, self.log, self._status_snapshot, self)
         self._nav_buttons: list[QPushButton] = []
         self._auto_launch_id = auto_launch_id
         self._closing = False
+        self._quitting = False
         self._last_logs_refresh = 0.0
+        self._log_windows: dict[int, LiveLogWindow] = {}
+        self.tray: QSystemTrayIcon | None = None
         self._build_ui()
         self._connect_signals()
+        self._setup_tray()
         self._apply_window_position()
         self.log.system(f"{APP_TITLE} v{APP_VERSION} 启动")
         self.monitor.start()
+        self._cmd_timer = QTimer(self)
+        self._cmd_timer.timeout.connect(self._process_callback_commands)
+        self._cmd_timer.start(500)
+        if self.callback.server_enabled():
+            QTimer.singleShot(500, lambda: self.callback.sync_with_setting())
         self._update_topbar()
         if auto_launch_id is not None:
             QTimer.singleShot(400, lambda: self._auto_launch(auto_launch_id))
@@ -65,6 +82,128 @@ class MainWindow(QMainWindow):
     def _icon(self) -> QIcon:
         ico = resource_dir() / "resources" / "icons" / "app.ico"
         return QIcon(str(ico)) if ico.is_file() else QIcon()
+
+    # ---------------- 任务栏托盘 ----------------
+
+    def _setup_tray(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        tray = QSystemTrayIcon(self._icon(), self)
+        menu = QMenu()
+        act_show = menu.addAction("显示主界面")
+        act_launch = menu.addAction("一键启动全部")
+        act_stop = menu.addAction("一键停止全部")
+        menu.addSeparator()
+        act_logs = menu.addAction("打开日志目录")
+        act_quit = menu.addAction("退出管理中心")
+        act_show.triggered.connect(self._restore_from_tray)
+        act_launch.triggered.connect(self.launch_all_programs)
+        act_stop.triggered.connect(self.stop_all_programs)
+        act_logs.triggered.connect(lambda: QDesktopServices.openUrl(self.log.root.as_uri()))
+        act_quit.triggered.connect(self._request_quit)
+        tray.setContextMenu(menu)
+        tray.setToolTip(f"{APP_TITLE} — Python 智能程序统一管理中心")
+        tray.activated.connect(
+            lambda reason: self._restore_from_tray()
+            if reason in (QSystemTrayIcon.DoubleClick, QSystemTrayIcon.Trigger) else None)
+        tray.show()
+        self.tray = tray
+
+    def _restore_from_tray(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _request_quit(self) -> None:
+        self._quitting = True
+        self.close()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if (event.type() == QEvent.WindowStateChange and self.isMinimized()
+                and self.tray is not None and self.tray.isVisible()
+                and self.db.get_setting("minimize_to_tray", "true").lower() == "true"):
+            event.ignore()
+            self.hide()
+            self.tray.showMessage(
+                APP_TITLE, "已最小化到任务栏托盘，双击图标可恢复窗口", self._icon(), 2000)
+
+    # ---------------- 实时日志窗口 ----------------
+
+    def _open_live_log(self, program_id: int) -> None:
+        if not self.db.get_program(program_id):
+            return
+        win = self._log_windows.get(program_id)
+        if win is None:
+            win = LiveLogWindow(self.db, self.pm, self.log, program_id, self)
+            self._log_windows[program_id] = win
+            win.destroyed.connect(lambda _=None, pid=program_id: self._log_windows.pop(pid, None))
+        if self.pm.status(program_id) not in ("starting", "running", "stopping"):
+            self.pm.start_program(program_id, "manual_live_log")
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
+    # ---------------- 回调推送事件 ----------------
+
+    def _prog_name(self, program_id: int) -> str:
+        p = self.db.get_program(program_id)
+        return p["display_name"] if p else f"程序 {program_id}"
+
+    def _status_snapshot(self) -> dict:
+        """供本机 HTTP 服务读取的纯数据快照，不触碰任何 Qt 控件。"""
+        statuses = self.pm.status_map()
+        active = self.pm.active_pids()
+        result = []
+        for p in self.db.list_programs():
+            pid = p["id"]
+            st = statuses.get(pid, "not_started")
+            entry = self.pm.entry(pid)
+            os_pid = entry.pid if entry else None
+            m = self.monitor._collector._snapshot.get(os_pid) if os_pid else None
+            result.append({
+                "id": pid, "name": p["display_name"], "status": st,
+                "pid": os_pid, "cpu": m.get("cpu") if m else None,
+                "memory": m.get("memory") if m else None,
+                "uptime": round(self.pm.runtime_seconds(pid), 1),
+            })
+        return {"running": self.pm.running_count(), "programs": result,
+                "active_os_pids": len(active)}
+
+    def _process_callback_commands(self) -> None:
+        for cmd in self.callback.drain_commands():
+            action = cmd.get("action")
+            pid = cmd.get("program_id")
+            if action == "stop_all":
+                self.stop_all_programs()
+            elif action == "start" and pid:
+                self.pm.start_program(int(pid), "api")
+            elif action == "stop" and pid:
+                self.pm.stop_program(int(pid))
+
+    def _on_event_started(self, program_id: int, os_pid: int) -> None:
+        self.callback.push_event("started", program_id, self._prog_name(program_id),
+                                 f"PID={os_pid}")
+
+    def _on_event_stopped(self, program_id: int, code: int, status: str) -> None:
+        if status == "crashed":
+            self.callback.push_event("crashed", program_id, self._prog_name(program_id),
+                                     f"程序报错退出，退出码={code}", {"exit_code": code})
+        elif status == "stopped":
+            self.callback.push_event("stopped", program_id, self._prog_name(program_id),
+                                     f"正常结束，退出码={code}", {"exit_code": code})
+
+    def _on_event_failed(self, program_id: int, reason: str) -> None:
+        self.callback.push_event("launch_failed", program_id, self._prog_name(program_id), reason)
+
+    def _on_event_auto_restart(self, program_id: int, attempt: int, max_restarts: int) -> None:
+        self.callback.push_event("auto_restart", program_id, self._prog_name(program_id),
+                                 f"第 {attempt}/{max_restarts} 次自动重启",
+                                 {"attempt": attempt, "max_restarts": max_restarts})
+
+    def _on_event_restart_limit(self, program_id: int, max_restarts: int, reason: str) -> None:
+        self.callback.push_event("restart_limit", program_id, self._prog_name(program_id),
+                                 reason, {"max_restarts": max_restarts})
 
     def _build_ui(self) -> None:
         self.setWindowTitle(f"{APP_TITLE} — Python 智能程序统一管理中心")
@@ -85,13 +224,29 @@ class MainWindow(QMainWindow):
         sl = QVBoxLayout(sidebar)
         sl.setContentsMargins(10, 14, 10, 14)
         sl.setSpacing(4)
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(10)
+        avatar = QLabel()
+        avatar.setObjectName("SidebarAvatar")
+        pix = avatar_pixmap(40)
+        if not pix.isNull():
+            avatar.setPixmap(pix)
+        avatar.setFixedSize(40, 40)
+        avatar.setAlignment(Qt.AlignCenter)
+        brand_row.addWidget(avatar)
+        brand_col = QVBoxLayout()
+        brand_col.setSpacing(0)
         brand = QLabel("Python Control Center")
-        brand.setObjectName("BrandTitle")
+        brand.setObjectName("SidebarBrand")
+        brand.setWordWrap(True)
         sub = QLabel(f"智能程序统一管理中心 · v{APP_VERSION}")
         sub.setObjectName("BrandSub")
-        sl.addWidget(brand)
-        sl.addWidget(sub)
-        sl.addSpacing(12)
+        sub.setWordWrap(True)
+        brand_col.addWidget(brand)
+        brand_col.addWidget(sub)
+        brand_row.addLayout(brand_col, 1)
+        sl.addLayout(brand_row)
+        sl.addSpacing(10)
         sec = QLabel("控制台导航")
         sec.setObjectName("NavSection")
         sl.addWidget(sec)
@@ -152,9 +307,11 @@ class MainWindow(QMainWindow):
         self.shortcuts = ShortcutPage(self.db, self.log)
         self.environments = EnvironmentPage(self.db, self.log)
         self.settings = SettingsPage(self.db, self.log)
+        self.webhook_page = WebhookPage(self.db, self.log, self.callback)
+        self.about = AboutPage()
         for page in (self.dashboard, self.programs, self.categories, self.batch,
                      self.monitor_page, self.logs, self.shortcuts,
-                     self.environments, self.settings):
+                     self.environments, self.settings, self.webhook_page, self.about):
             self.stack.addWidget(page)
         rl.addWidget(self.stack, 1)
         root.addWidget(right, 1)
@@ -172,6 +329,16 @@ class MainWindow(QMainWindow):
         self.pm.state_changed.connect(self._on_state_changed)
         self.pm.batch_progress.connect(self.batch.on_batch_progress)
         self.monitor.metrics_ready.connect(self.monitor_page.set_metrics)
+
+        # 实时日志窗口与异常回调推送
+        for page in (self.programs, self.categories):
+            page.live_log_requested.connect(self._open_live_log)
+        self.monitor_page.live_log_requested.connect(self._open_live_log)
+        self.pm.program_started.connect(self._on_event_started)
+        self.pm.program_stopped.connect(self._on_event_stopped)
+        self.pm.program_failed.connect(self._on_event_failed)
+        self.pm.auto_restart_scheduled.connect(self._on_event_auto_restart)
+        self.pm.restart_limit_reached.connect(self._on_event_restart_limit)
 
         self.dashboard.quick_launch_all.connect(self.launch_all_programs)
         self.dashboard.quick_stop_all.connect(self.stop_all_programs)
@@ -319,6 +486,13 @@ class MainWindow(QMainWindow):
         if self._closing:
             super().closeEvent(event)
             return
+        # 关闭窗口时默认隐藏到任务栏托盘，子程序继续运行；从托盘菜单「退出管理中心」才真正退出
+        if (not self._quitting and self.tray is not None and self.tray.isVisible()
+                and self.db.get_setting("close_to_tray", "true").lower() == "true"):
+            self.db.set_setting("window_geometry", bytes(self.saveGeometry()).hex())
+            self.hide()
+            event.ignore()
+            return
         running = self.pm.running_count()
         choice = "close_only"
         if running > 0:
@@ -345,7 +519,13 @@ class MainWindow(QMainWindow):
                     if reply == QMessageBox.Yes:
                         self.pm.stop_all(force=True)
         self._closing = True
+        self._clock_timer.stop()
+        self._refresh_timer.stop()
+        self._cmd_timer.stop()
         self.db.set_setting("window_geometry", bytes(self.saveGeometry()).hex())
+        self.callback.stop_server()
+        if self.tray is not None:
+            self.tray.hide()
         self.monitor.stop()
         self.pm.shutdown()
         self.log.system("管理中心退出（" +

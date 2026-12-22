@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from core.paths import safe_path_text
 from core.scanner import Scanner, default_scan_dirs
-from .common import CardFrame, IconButton, PageHeader, SectionTitle
+from .common import CardFrame, IconButton, PageHeader, SectionTitle, clear_cell_widgets
 
 
 class ScanWorker(QThread):
@@ -28,6 +28,14 @@ class ScanWorker(QThread):
         self.db = db
 
     def run(self):
+        # 工作线程里显式初始化 COM，确保 win32com 解析 .lnk 不退回逐个 PowerShell 进程
+        com_ready = False
+        try:
+            import pythoncom
+            pythoncom.CoInitialize()
+            com_ready = True
+        except Exception:
+            pass
         try:
             records = Scanner(self.db).scan_paths(
                 self.directories, self.recursive, self.include_existing
@@ -35,6 +43,12 @@ class ScanWorker(QThread):
             self.finished_scan.emit(records)
         except Exception as exc:
             self.failed.emit(str(exc))
+        finally:
+            if com_ready:
+                try:
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
 
 
 class ShortcutPage(QWidget):
@@ -80,8 +94,8 @@ class ShortcutPage(QWidget):
         self.dir_list.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
         self.dir_list.setColumnWidth(1, 78)
         self.dir_list.verticalHeader().setVisible(False)
-        self.dir_list.verticalHeader().setDefaultSectionSize(30)
-        self.dir_list.setMaximumHeight(168)
+        self.dir_list.verticalHeader().setDefaultSectionSize(34)
+        self.dir_list.setMaximumHeight(210)
         for d in self._dirs:
             self._append_dir_row(d)
         tl.addWidget(self.dir_list)
@@ -105,7 +119,7 @@ class ShortcutPage(QWidget):
         self.cb_recursive = QCheckBox("包含子目录")
         self.cb_recursive.setChecked(True)
         self.cb_include_existing = QCheckBox("显示已登记的程序（默认自动去重）")
-        self.btn_scan = IconButton("▶ 开始扫描", object_name="Primary")
+        self.btn_scan = IconButton("开始扫描", object_name="Primary")
         self.btn_scan.clicked.connect(self.start_scan)
         self.lbl_scan_status = QLabel("尚未扫描")
         self.lbl_scan_status.setObjectName("Hint")
@@ -152,7 +166,7 @@ class ShortcutPage(QWidget):
         self.dir_list.insertRow(row)
         self.dir_list.setItem(row, 0, QTableWidgetItem(path))
         btn = QPushButton("移除")
-        btn.setFixedSize(56, 22)
+        btn.setFixedSize(58, 28)
         btn.clicked.connect(lambda _=False, r=row: self._remove_dir_row(r))
         self.dir_list.setCellWidget(row, 1, btn)
 
@@ -224,6 +238,7 @@ class ShortcutPage(QWidget):
         self._records = records
         self.btn_scan.setEnabled(True)
         self.lbl_scan_status.setText(f"发现 {len(records)} 个可登记程序")
+        clear_cell_widgets(self.tbl_results)
         self.tbl_results.setRowCount(len(records))
         for i, rec in enumerate(records):
             cb = QCheckBox()

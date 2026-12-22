@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from .common import CardFrame, IconButton, PageHeader, SectionTitle, StatusBadge
+from .common import CardFrame, IconButton, PageHeader, SectionTitle, StatusBadge, clear_cell_widgets
 from .dialogs import GroupDialog
 
 
@@ -41,7 +41,7 @@ class BatchPage(QWidget):
         self.cb_batch_only = QCheckBox("仅启动「加入批量启动」的程序")
         self.cb_batch_only.setChecked(True)
         self.cb_fav_only = QCheckBox("仅收藏程序")
-        self.btn_start_all = IconButton("▶ 一键启动全部", object_name="Primary")
+        self.btn_start_all = IconButton("一键启动全部", object_name="Primary")
         self.btn_stop_all = IconButton("■ 一键停止全部", object_name="Danger")
         self.btn_start_all.clicked.connect(self.launch_all)
         self.btn_stop_all.clicked.connect(self.stop_all)
@@ -66,10 +66,10 @@ class BatchPage(QWidget):
         head = QHBoxLayout()
         head.addWidget(SectionTitle("自定义启动分组"))
         head.addStretch()
-        btn_new = IconButton("＋ 新建分组", object_name="Primary")
+        btn_new = IconButton("新建分组", object_name="Primary")
         btn_edit = IconButton("编辑分组")
         btn_del = IconButton("删除分组", object_name="Danger")
-        btn_run_group = IconButton("▶ 启动该分组", object_name="Success")
+        btn_run_group = IconButton("启动该分组", object_name="Success")
         btn_new.clicked.connect(self.new_group)
         btn_edit.clicked.connect(self.edit_group)
         btn_del.clicked.connect(self.delete_group)
@@ -155,6 +155,7 @@ class BatchPage(QWidget):
         self.lbl_group_desc.setText(f"{g['name']} — {g.get('description') or '按表格顺序依次启动'}")
         items = self.db.list_group_items(g["id"])
         programs = {p["id"]: p for p in self.db.list_programs()}
+        clear_cell_widgets(self.tbl_members)
         self.tbl_members.setRowCount(len(items))
         for i, gi in enumerate(items):
             p = programs.get(gi["program_id"])
@@ -191,6 +192,8 @@ class BatchPage(QWidget):
             return
         items = self._group_item_tuples()
         items[row], items[target] = items[target], items[row]
+        # 交换后必须按新位置重排 sort_order，否则数据库仍按旧序号返回原顺序
+        items = [(pid, idx, delay) for idx, (pid, _old_order, delay) in enumerate(items)]
         g = self._current_group()
         if g:
             self.db.set_group_items(g["id"], items)

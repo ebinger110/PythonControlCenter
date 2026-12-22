@@ -4,7 +4,19 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QTableWidget, QVBoxLayout, QWidget
+
+
+def clear_cell_widgets(table: QTableWidget) -> None:
+    """重建表格行前必须先移除旧 cellWidget，否则它们会堆积在左上角遮挡内容。"""
+    for row in range(table.rowCount()):
+        for col in range(table.columnCount()):
+            widget = table.cellWidget(row, col)
+            if widget is not None:
+                table.removeCellWidget(row, col)
+                # 立即脱离父对象，避免 deleteLater 执行前旧控件仍留在视口左上角遮挡首行
+                widget.setParent(None)
+                widget.deleteLater()
 
 STATUS_TEXT = {
     "not_started": "未启动",
@@ -108,11 +120,12 @@ class DonutChart(QWidget):
         cx, cy = size // 2 + 20, h // 2
         outer = QRectF(cx - size / 2, cy - size / 2, size, size)
         inner_ratio = 0.62
-        total = sum(v for _, v, _ in self._segments) or 1
+        # 「总数」只作图例与中心数字，不能当作一个扇区参与求和
+        total = sum(v for label, v, _ in self._segments if label != "总数") or 1
         start = -90 * 16
         painter.setPen(Qt.NoPen)
-        for _, value, color in self._segments:
-            if value <= 0:
+        for label, value, color in self._segments:
+            if label == "总数" or value <= 0:
                 continue
             span = int(360 * 16 * value / total)
             painter.setBrush(QBrush(QColor(color)))

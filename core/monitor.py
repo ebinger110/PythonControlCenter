@@ -24,11 +24,11 @@ class _Collector(QThread):
 
     def stop(self) -> None:
         self._running = False
-        self.quit()
-        self.wait(2000)
+        self.requestInterruption()
+        self.wait(5000)
 
     def run(self) -> None:
-        while self._running:
+        while self._running and not self.isInterruptionRequested():
             with self._lock:
                 snapshot = dict(self._snapshot)
             metrics: dict[int, dict] = {}
@@ -49,7 +49,11 @@ class _Collector(QThread):
                 except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                     continue
             self.metrics_ready.emit(metrics)
-            self.msleep(1200)
+            # 分段等待，确保退出时能及时响应停止请求
+            for _ in range(12):
+                if not self._running or self.isInterruptionRequested():
+                    break
+                self.msleep(100)
 
 
 class Monitor(QObject):
@@ -72,8 +76,7 @@ class Monitor(QObject):
 
     def stop(self) -> None:
         self._timer.stop()
-        if self._collector.isRunning():
-            self._collector.stop()
+        self._collector.stop()
 
     def set_interval(self, ms: int) -> None:
         self.interval_ms = max(500, int(ms))

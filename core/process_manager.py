@@ -18,6 +18,7 @@ from typing import Any
 
 import psutil
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
+from shiboken6 import isValid as _qt_is_valid
 
 from .database import now_str
 from .paths import fallback_python, safe_path_text
@@ -57,6 +58,8 @@ class ProcessManager(QObject):
     program_failed = Signal(int, str)
     batch_progress = Signal(int, int, int, int)  # done, total, success, failed
     output_ready = Signal(int, str, bool)        # program_id, text, is_stderr
+    auto_restart_scheduled = Signal(int, int, int)  # program_id, attempt, max_restarts
+    restart_limit_reached = Signal(int, int, str)   # program_id, max_restarts, reason
 
     def __init__(self, db, log_center, parent=None):
         super().__init__(parent)
@@ -77,6 +80,10 @@ class ProcessManager(QObject):
 
     def entry(self, program_id: int) -> RunEntry | None:
         return self._entries.get(program_id)
+
+    def pid(self, program_id: int) -> int | None:
+        e = self._entries.get(program_id)
+        return e.pid if e else None
 
     def status(self, program_id: int) -> str:
         e = self._entries.get(program_id)
@@ -269,7 +276,7 @@ class ProcessManager(QObject):
         return raw.decode("utf-8", errors="replace")
 
     def _read_output(self, entry: RunEntry, is_stderr: bool) -> None:
-        if not entry.process:
+        if not _qt_is_valid(self) or not entry.process or not _qt_is_valid(entry.process):
             return
         try:
             raw = entry.process.readAllStandardError() if is_stderr else entry.process.readAllStandardOutput()
@@ -323,6 +330,8 @@ class ProcessManager(QObject):
 
     def _on_finished(self, entry: RunEntry, exit_code: int,
                      exit_status: QProcess.ExitStatus) -> None:
+        if not _qt_is_valid(self):
+            return
         was_user_stopped = entry.user_stopped or entry.status == "stopping"
         duration = self.runtime_seconds(entry.program_id)
         entry.stopped_at = datetime.now()
@@ -355,6 +364,8 @@ class ProcessManager(QObject):
             self.log.exception(entry.program_name, reason, entry.program_id)
         else:
             self.log.stop(entry.program_name, entry.program_id, None, reason)
+        if not _qt_is_valid(self):
+            return
         self.program_stopped.emit(entry.program_id, exit_code, status)
         self.state_changed.emit(entry.program_id, status)
         if status == "crashed":
@@ -370,22 +381,20 @@ class ProcessManager(QObject):
             return
         max_restarts = max(0, int(cfg.get("max_restarts") or 0))
         if entry.restart_count >= max_restarts:
-            self.log.exception(
-                entry.program_name,
-                f"已达到最大重启次数（{max_restarts}），停止重试：{entry.failure_reason}",
-                entry.program_id,
-            )
+            reason = f"已达到最大重启次数（{max_restarts}），停止重试：{entry.failure_reason}"
+            self.log.exception(entry.program_name, reason, entry.program_id)
+            if _qt_is_valid(self):
+                self.restart_limit_reached.emit(entry.program_id, max_restarts, reason)
             return
         interval = max(0.5, float(cfg.get("restart_interval") or 3.0))
         # 连续失败保护：启动后极短时间内就退出，视为反复失败
         if cfg.get("failure_protection") and entry.started_at:
             alive = (datetime.now() - entry.started_at).total_seconds()
             if alive < 2.0 and entry.restart_count >= 1:
-                self.log.exception(
-                    entry.program_name,
-                    f"连续失败保护触发（存活 {alive:.1f} 秒），停止自动重启",
-                    entry.program_id,
-                )
+                reason = f"连续失败保护触发（存活 {alive:.1f} 秒），停止自动重启"
+                self.log.exception(entry.program_name, reason, entry.program_id)
+                if _qt_is_valid(self):
+                    self.restart_limit_reached.emit(entry.program_id, max_restarts, reason)
                 return
         entry.restart_count += 1
         pid = entry.program_id
@@ -399,6 +408,8 @@ class ProcessManager(QObject):
         timer.timeout.connect(lambda: self.start_program(pid, "auto_restart"))
         self._restart_timers[pid] = timer
         timer.start(int(interval * 1000))
+        if _qt_is_valid(self):
+            self.auto_restart_scheduled.emit(pid, entry.restart_count, max_restarts)
 
     # ---------------- 安全停止 ----------------
 
@@ -533,8 +544,22 @@ class ProcessManager(QObject):
         return bool(self._batch_queue) or self._batch_timer.isActive()
 
     def shutdown(self) -> None:
-        """仅清理内部定时器，绝不默认停止用户程序。"""
+        """仅清理内部定时器与 Qt 信号绑定，绝不默认停止用户程序。"""
         self._batch_timer.stop()
         for timer in self._restart_timers.values():
             timer.stop()
         self._restart_timers.clear()
+        # 只断开 QProcess 的 Qt 回调，不终止进程；避免主窗口销毁后仍触发已删除对象的信号
+        for entry in self._entries.values():
+            proc = entry.process
+            if proc is None:
+                continue
+            import warnings
+            for sig in (proc.started, proc.finished, proc.errorOccurred,
+                        proc.readyReadStandardOutput, proc.readyReadStandardError):
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", RuntimeWarning)
+                        sig.disconnect()
+                except Exception:
+                    pass

@@ -82,8 +82,13 @@ QPushButton {
     color: #d6e9fc;
     border: 1px solid #26436e;
     border-radius: 8px;
-    padding: 7px 14px;
-    min-height: 24px;
+    padding: 4px 12px;
+    min-height: 22px;
+}
+QPushButton#Compact {
+    padding: 2px 6px;
+    min-height: 20px;
+    font-size: 12px;
 }
 QPushButton:hover {
     background-color: #1d3559;
@@ -228,3 +233,10 @@ QGroupBox { border: 1px solid #1d3357; border-radius: 8px; margin-top: 10px; pad
 QGroupBox::title { color: #7dd3fc; padding: 0 8px; }
 QToolTip { background-color: #132642; color: #e2eefa; border: 1px solid #38bdf8; padding: 5px; }
 QDialog { background-color: #0a1426; }
+
+#AuthorAvatar { border: 2px solid #38bdf8; border-radius: 68px; background: #0b1629; }
+#AuthorName { color: #e8f6ff; font-size: 30px; font-weight: 700; }
+#SidebarAvatar { border: 1px solid #38bdf8; border-radius: 20px; }
+#LiveLogText { background-color: #08101f; color: #d8e8f8; border: 1px solid #1d3357;
+               border-radius: 8px; font-family: "Consolas", "Microsoft YaHei UI"; font-size: 12px; }
+#SidebarBrand { font-size: 13px; font-weight: 700; color: #e8f6ff; }

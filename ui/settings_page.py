@@ -75,6 +75,11 @@ class SettingsPage(QWidget):
         self.cb_auto_scan = QCheckBox("启动时自动扫描默认目录（只登记，不运行）")
         form.addRow("自动扫描", self.cb_auto_scan)
 
+        self.cb_minimize_tray = QCheckBox("最小化时隐藏到任务栏托盘（双击托盘图标恢复）")
+        form.addRow("托盘最小化", self.cb_minimize_tray)
+        self.cb_close_tray = QCheckBox("关闭主窗口时最小化到托盘运行（不退出，子程序继续运行）")
+        form.addRow("托盘运行", self.cb_close_tray)
+
         self.cb_window_pos = QComboBox()
         self.cb_window_pos.addItems(["记住上次位置", "启动时居中", "最大化启动"])
         form.addRow("窗口启动位置", self.cb_window_pos)
@@ -141,6 +146,8 @@ class SettingsPage(QWidget):
         self.sp_log_days.setValue(int(self.db.get_setting("log_retention_days", "30") or 30))
         self.sp_log_mb.setValue(max(1, int(int(self.db.get_setting("log_max_bytes", "5242880") or 5242880) / 1048576)))
         self.cb_auto_scan.setChecked(self.db.get_setting("auto_scan_on_start", "false").lower() == "true")
+        self.cb_minimize_tray.setChecked(self.db.get_setting("minimize_to_tray", "true").lower() == "true")
+        self.cb_close_tray.setChecked(self.db.get_setting("close_to_tray", "true").lower() == "true")
         pos = self.db.get_setting("window_position", "remember")
         self.cb_window_pos.setCurrentIndex(
             {"remember": 0, "center": 1, "maximize": 2}.get(pos, 0))
@@ -176,15 +183,16 @@ class SettingsPage(QWidget):
             "log_retention_days": str(self.sp_log_days.value()),
             "log_max_bytes": str(self.sp_log_mb.value() * 1048576),
             "auto_scan_on_start": "true" if self.cb_auto_scan.isChecked() else "false",
+            "minimize_to_tray": "true" if self.cb_minimize_tray.isChecked() else "false",
+            "close_to_tray": "true" if self.cb_close_tray.isChecked() else "false",
             "window_position": ["remember", "center", "maximize"][self.cb_window_pos.currentIndex()],
             "theme": "dark_tech",
             "auto_start_app": "true" if want_autostart else "false",
         }
         for k, v in values.items():
             self.db.set_setting(k, v)
-        # 同步 config/settings.json
-        from core.paths import settings_path
-        path = settings_path()
+        # 同步 config/settings.json（跟随数据库所在应用目录，避免多实例或测试污染项目根）
+        path = self.db.db_path.parent.parent / "config" / "settings.json"
         try:
             existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         except Exception:
@@ -197,6 +205,8 @@ class SettingsPage(QWidget):
             "log_retention_days": values["log_retention_days"],
             "log_max_bytes": values["log_max_bytes"],
             "auto_scan_on_start": self.cb_auto_scan.isChecked(),
+            "minimize_to_tray": self.cb_minimize_tray.isChecked(),
+            "close_to_tray": self.cb_close_tray.isChecked(),
             "window_position": values["window_position"],
             "theme": "dark_tech",
             "auto_start_app": want_autostart,

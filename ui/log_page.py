@@ -117,7 +117,7 @@ class LogPage(QWidget):
         root.addLayout(bar)
 
         actions = QHBoxLayout()
-        btn_refresh = IconButton("↻ 刷新", object_name="Primary")
+        btn_refresh = IconButton("刷新", object_name="Primary")
         btn_refresh.clicked.connect(self.refresh)
         btn_export = IconButton("导出日志")
         btn_export.clicked.connect(self.export_logs)

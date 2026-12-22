@@ -27,8 +27,8 @@ def main():
         win.resize(1400, 900)
         win.show()
         app.processEvents()
-        assert len(win._nav_buttons) == 9
-        assert win.stack.count() == 9
+        assert len(win._nav_buttons) == len(NAV_ITEMS)
+        assert win.stack.count() == len(NAV_ITEMS)
         for idx in range(9):
             win.navigate(idx)
             app.processEvents()

@@ -137,14 +137,18 @@ class EnvironmentManager:
             base = Path(root)
             if not base.is_dir():
                 continue
-            for cfg in base.rglob("pyvenv.cfg"):
-                depth = len(cfg.relative_to(base).parts)
-                if depth > max_depth:
+            for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+                rel = Path(dirpath).relative_to(base)
+                depth = len(rel.parts)
+                dirnames[:] = [
+                    d for d in dirnames
+                    if d not in EXCLUDED_DIR_NAMES and depth + 1 <= max_depth
+                    and not (Path(dirpath) / d).is_symlink()
+                ]
+                if "pyvenv.cfg" not in filenames:
                     continue
-                if any(p in EXCLUDED_DIR_NAMES for p in cfg.relative_to(base).parts[:-1]):
-                    continue
-                for exe in (cfg.parent / "Scripts" / "python.exe",
-                            cfg.parent / "bin" / "python"):
+                for exe in (Path(dirpath) / "Scripts" / "python.exe",
+                            Path(dirpath) / "bin" / "python"):
                     if exe.is_file():
                         result.append(safe_path_text(exe))
         return result

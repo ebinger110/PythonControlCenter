@@ -9,7 +9,8 @@ from PySide6.QtWidgets import (
 )
 
 from .common import (BarChart, CardFrame, DonutChart, IconButton, PageHeader,
-                     RankingChart, SectionTitle, StatusBadge, format_duration)
+                     RankingChart, SectionTitle, StatusBadge, clear_cell_widgets,
+                     format_duration)
 
 
 class StatCard(CardFrame):
@@ -53,10 +54,10 @@ class DashboardPage(QWidget):
         header_row.addWidget(PageHeader(
             "首页仪表盘", "统一管理所有 Python 程序，实时掌握运行状态"))
         header_row.addStretch()
-        self.btn_launch_all = IconButton("▶ 一键启动全部", object_name="Primary")
-        self.btn_stop_all = IconButton("■ 一键停止全部", object_name="Danger")
-        self.btn_refresh = IconButton("↻ 刷新程序列表")
-        self.btn_add = IconButton("＋ 添加新程序", object_name="Success")
+        self.btn_launch_all = IconButton("一键启动全部", object_name="Primary")
+        self.btn_stop_all = IconButton("一键停止全部", object_name="Danger")
+        self.btn_refresh = IconButton("刷新程序列表")
+        self.btn_add = IconButton("添加新程序", object_name="Success")
         for btn in (self.btn_launch_all, self.btn_stop_all, self.btn_refresh, self.btn_add):
             header_row.addWidget(btn)
         self.btn_launch_all.clicked.connect(self.quick_launch_all.emit)
@@ -122,6 +123,7 @@ class DashboardPage(QWidget):
         self.tbl_recent.verticalHeader().setVisible(False)
         self.tbl_recent.setMaximumHeight(155)
         rl.addWidget(self.tbl_recent)
+        rl.addStretch(1)
         root.addWidget(recent)
 
     def refresh(self) -> None:
@@ -144,6 +146,7 @@ class DashboardPage(QWidget):
         self.ranking.set_data(self.db.runtime_ranking(7, 5))
 
         rows = self.db.list_history(limit=8)
+        clear_cell_widgets(self.tbl_recent)
         self.tbl_recent.setRowCount(len(rows))
         for i, row in enumerate(rows):
             self.tbl_recent.setItem(i, 0, QTableWidgetItem(row["program_name"]))

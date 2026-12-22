@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .common import IconButton, PageHeader, StatusBadge, status_text
+from .common import IconButton, PageHeader, StatusBadge, clear_cell_widgets, status_text
 from .dialogs import BatchEditDialog, ProgramDialog
 
 
@@ -21,6 +21,7 @@ class ProgramManagerPage(QWidget):
     programs_changed = Signal()
     start_requested = Signal(int)
     stop_requested = Signal(int)
+    live_log_requested = Signal(int)
 
     def __init__(self, db, pm, log_center, category_mode: bool = False, parent=None):
         super().__init__(parent)
@@ -48,6 +49,7 @@ class ProgramManagerPage(QWidget):
         self.ed_search.textChanged.connect(lambda _: self.refresh())
         self.cb_category = QComboBox()
         self.cb_category.addItem("全部分类")
+        self.cb_category.currentTextChanged.connect(lambda _: self.refresh())
         self.cb_status = QComboBox()
         self.cb_status.addItems(["全部状态", "运行中", "已停止", "启动异常"])
         self.cb_status.currentTextChanged.connect(lambda _: self.refresh())
@@ -61,16 +63,17 @@ class ProgramManagerPage(QWidget):
         root.addLayout(bar)
 
         action_bar = QHBoxLayout()
-        self.btn_add = IconButton("＋ 添加程序", object_name="Primary")
+        self.btn_add = IconButton("添加程序", object_name="Primary")
         self.btn_edit = IconButton("编辑")
-        self.btn_start = IconButton("▶ 启动", object_name="Success")
+        self.btn_start = IconButton("启动", object_name="Success")
+        self.btn_live_log = IconButton("带日志窗口启动", object_name="Primary")
         self.btn_stop = IconButton("■ 停止", object_name="Danger")
         self.btn_batch_edit = IconButton("批量编辑")
         self.btn_batch_delete = IconButton("批量删除配置", object_name="Danger")
         self.btn_import = IconButton("导入配置")
         self.btn_export = IconButton("导出配置")
-        self.btn_refresh = IconButton("↻ 刷新")
-        for btn in (self.btn_add, self.btn_edit, self.btn_start, self.btn_stop,
+        self.btn_refresh = IconButton("刷新")
+        for btn in (self.btn_add, self.btn_edit, self.btn_start, self.btn_live_log, self.btn_stop,
                     self.btn_batch_edit, self.btn_batch_delete,
                     self.btn_import, self.btn_export, self.btn_refresh):
             action_bar.addWidget(btn)
@@ -78,6 +81,7 @@ class ProgramManagerPage(QWidget):
         self.btn_add.clicked.connect(self.add_program)
         self.btn_edit.clicked.connect(self.edit_program)
         self.btn_start.clicked.connect(self.start_selected)
+        self.btn_live_log.clicked.connect(self._open_live_log)
         self.btn_stop.clicked.connect(self.stop_selected)
         self.btn_batch_edit.clicked.connect(self.batch_edit)
         self.btn_batch_delete.clicked.connect(self.batch_delete)
@@ -90,9 +94,10 @@ class ProgramManagerPage(QWidget):
         body = QHBoxLayout()
         if self.category_mode:
             self.cat_list = QListWidget()
+            self.cat_list.setMinimumWidth(150)
             self.cat_list.setMaximumWidth(180)
             self.cat_list.currentItemChanged.connect(lambda _a, _b: self.refresh())
-            btn_add_cat = IconButton("＋ 新增分类")
+            btn_add_cat = IconButton("新增分类")
             btn_add_cat.clicked.connect(self.add_category)
             cat_box = QVBoxLayout()
             cat_box.addWidget(self.cat_list)
@@ -184,6 +189,7 @@ class ProgramManagerPage(QWidget):
             if only_fav and not p.get("favorite"):
                 continue
             rows.append(p)
+        clear_cell_widgets(self.table)
         self._rows = rows
         self.table.setRowCount(len(rows))
         for i, p in enumerate(rows):
@@ -259,6 +265,13 @@ class ProgramManagerPage(QWidget):
             if self.pm.status(pid) in ("starting", "running", "stopping"):
                 continue
             self.start_requested.emit(pid)
+
+    def _open_live_log(self) -> None:
+        ids = self._selected_program_ids()
+        if not ids:
+            QMessageBox.information(self, "提示", "请先选中一个程序")
+            return
+        self.live_log_requested.emit(ids[0])
 
     def stop_selected(self) -> None:
         ids = self._selected_program_ids()

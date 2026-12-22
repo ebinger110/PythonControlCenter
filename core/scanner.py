@@ -11,6 +11,20 @@ from pathlib import Path
 
 from .paths import EXCLUDED_DIR_NAMES, safe_path_text
 
+FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
+
+
+def _is_reparse_point(path: Path) -> bool:
+    """识别 Windows 目录联接点/符号链接，避免扫描时误入系统卷或循环目录。"""
+    if os.name != "nt":
+        return False
+    try:
+        attrs = os.stat(path, follow_symlinks=False).st_file_attributes
+        return bool(attrs & FILE_ATTRIBUTE_REPARSE_POINT)
+    except (OSError, AttributeError):
+        return False
+
+
 SUPPORTED_EXTENSIONS = {".py", ".pyw", ".lnk", ".bat", ".cmd"}
 SCRIPT_EXTENSIONS = {".py", ".pyw"}
 PYTHON_EXE_NAMES = {"python.exe", "pythonw.exe", "python3.exe", "python3.11.exe",
@@ -82,7 +96,7 @@ def parse_shortcut(lnk_path: str | Path) -> dict:
             )
             out = subprocess.check_output(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                timeout=10, text=True, encoding="utf-8", errors="replace",
+                timeout=3, text=True, encoding="utf-8", errors="replace",
             ).strip()
             parts = out.split("|", 3)
             info["target"] = safe_path_text(parts[0]) if len(parts) > 0 else ""
@@ -140,8 +154,11 @@ class Scanner:
         return {_normalize(p["path"]) for p in self.db.list_programs()}
 
     def scan_paths(self, directories: list[str | Path], recursive: bool = True,
-                   include_existing: bool = False) -> list[dict]:
-        """扫描指定目录列表，返回去重后的程序记录（只登记不执行）。"""
+                   include_existing: bool = False, max_depth: int = 8) -> list[dict]:
+        """扫描指定目录列表，返回去重后的程序记录（只登记不执行）。
+
+        使用 os.walk 主动剪枝黑名单目录、跳过系统联接点与超深目录，避免在大盘上长时间卡住。
+        """
         self._cancelled = False
         known = set() if include_existing else self._known_paths()
         found: dict[str, dict] = {}
@@ -149,16 +166,32 @@ class Scanner:
             root = Path(directory)
             if not root.exists():
                 continue
-            files = root.rglob("*") if recursive else root.glob("*")
-            for entry in files:
+            if root.is_file():
+                entries = [root]
+            elif recursive:
+                entries = []
+                for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+                    if self._cancelled:
+                        return list(found.values())
+                    rel = Path(dirpath).relative_to(root)
+                    depth = len(rel.parts)
+                    dirnames[:] = [
+                        d for d in dirnames
+                        if d not in EXCLUDED_DIR_NAMES
+                        and depth + 1 <= max_depth
+                        and not (Path(dirpath) / d).is_symlink()
+                        and not _is_reparse_point(Path(dirpath) / d)
+                    ]
+                    for name in filenames:
+                        entries.append(Path(dirpath) / name)
+            else:
+                entries = [p for p in root.glob("*") if p.is_file()]
+
+            for entry in entries:
                 if self._cancelled:
                     return list(found.values())
                 try:
                     if not entry.is_file():
-                        continue
-                    # 排除扫描根之下的黑名单目录（根本身由用户指定时不排除）
-                    rel_parts = entry.relative_to(root).parts[:-1]
-                    if any(part in EXCLUDED_DIR_NAMES for part in rel_parts):
                         continue
                     if entry.suffix.lower() not in SUPPORTED_EXTENSIONS:
                         continue

@@ -15,6 +15,8 @@ a = Analysis(
     datas=[
         (str(QSS), "resources/styles"),
         (str(ICON), "resources/icons"),
+        (str(ROOT / "resources" / "icons" / "avatar.jpg"), "resources/icons"),
+        (str(ROOT / "resources" / "icons" / "avatar_round.png"), "resources/icons"),
     ],
     hiddenimports=[
         "win32com.client",

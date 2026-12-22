@@ -14,6 +14,27 @@ from PySide6.QtWidgets import (
 
 from core.paths import safe_path_text
 
+DELAY_MARK = "  [延迟 "
+
+
+def _button_box(standard) -> QDialogButtonBox:
+    """统一按钮文案为中文，避免系统默认显示英文 OK / Cancel。"""
+    box = QDialogButtonBox(standard)
+    for role, label in ((QDialogButtonBox.Ok, "确定"),
+                        (QDialogButtonBox.Cancel, "取消"),
+                        (QDialogButtonBox.Close, "关闭")):
+        btn = box.button(role)
+        if btn is not None:
+            btn.setText(label)
+            btn.setMinimumWidth(76)
+    return box
+
+
+def _apply_delay_text(item: QListWidgetItem, delay: float) -> None:
+    """更新列表项上的延迟标记，重复调用不会叠加。"""
+    base = item.text().split(DELAY_MARK)[0]
+    item.setText(f"{base}{DELAY_MARK}{delay:.1f}s]" if delay else base)
+
 
 class ProgramDialog(QDialog):
     """新增 / 编辑程序配置。"""
@@ -126,7 +147,7 @@ class ProgramDialog(QDialog):
         row3.addStretch()
         root.addLayout(row3)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = _button_box(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
@@ -283,7 +304,7 @@ class GroupDialog(QDialog):
         row.addStretch()
         root.addLayout(row)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = _button_box(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
@@ -306,11 +327,7 @@ class GroupDialog(QDialog):
         if ok:
             for item in items:
                 item.setData(Qt.UserRole + 1, delay)
-                text = item.text()
-                if "⏱" not in text:
-                    item.setText(f"{text}  ⏱{delay:.1f}s")
-                else:
-                    item.setText(text.split("  ⏱")[0] + f"  ⏱{delay:.1f}s")
+                _apply_delay_text(item, delay)
 
     def _load(self) -> None:
         if not self.group:
@@ -328,8 +345,7 @@ class GroupDialog(QDialog):
                 item.setSelected(True)
                 delay = float(items_map[pid])
                 item.setData(Qt.UserRole + 1, delay)
-                if delay:
-                    item.setText(item.text() + f"  ⏱{delay:.1f}s")
+                _apply_delay_text(item, delay)
 
     def accept(self) -> None:
         name = self.ed_name.text().strip()
@@ -374,7 +390,7 @@ class BatchEditDialog(QDialog):
         form.addRow("收藏", self.cb_fav)
         form.addRow("启用状态", self.cb_enabled)
         root.addLayout(form)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = _button_box(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
@@ -438,7 +454,7 @@ class DependencyDialog(QDialog):
         txt.setReadOnly(True)
         txt.setPlainText("\n".join(lines) if lines else "未发现可检查的依赖文件")
         root.addWidget(txt)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons = _button_box(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         root.addWidget(buttons)
