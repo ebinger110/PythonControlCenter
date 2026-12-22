@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import time
 import urllib.error
@@ -204,6 +205,11 @@ class CallbackService(QObject):
             return
 
         if path == "/api/callback":
+            # 屏蔽本程序自己推向本机端口的回环回调，避免"自己推给自己"刷屏
+            ua = str(handler.headers.get("User-Agent", ""))
+            if ua.startswith(f"{APP_NAME}/"):
+                self._json_response(handler, {"ok": True, "received": True, "self": True})
+                return
             self._add_event({
                 "time": now_str(), "direction": "接收", "event": "external_callback",
                 "program": str(data.get("program", "外部系统")),
@@ -241,9 +247,32 @@ class CallbackService(QObject):
 
     # ---------------- 异常事件推送 ----------------
 
+    def _is_self_event(self, program_id: int | None, program_name: str) -> bool:
+        """屏蔽管理中心本体自身的进程与端口，不把本体异常推送出去。"""
+        if "pythoncontrolcenter" in (program_name or "").lower():
+            return True
+        if program_id is None:
+            return False
+        try:
+            row = self.db.get_program(program_id)
+        except Exception:
+            return False
+        if not row:
+            return False
+        path = str(row.get("path", "")).lower()
+        name = str(row.get("display_name", "")).lower()
+        if "pythoncontrolcenter.exe" in path or "pythoncontrolcenter" in name:
+            return True
+        if (not getattr(sys, "frozen", False) and "pythoncontrolcenter" in path
+                and path.endswith("main.py")):
+            return True
+        return False
+
     def push_event(self, event_type: str, program_id: int | None = None,
                    program_name: str = "", detail: str = "", extra: dict | None = None) -> None:
         """由 GUI 线程调用；实际网络请求在后台线程执行。"""
+        if self._is_self_event(program_id, program_name):
+            return
         if not self.push_enabled() or event_type not in self.event_types():
             return
         url = self.target_url()

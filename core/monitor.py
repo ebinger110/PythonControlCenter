@@ -1,4 +1,10 @@
-"""运行监控：后台线程采集 PID/CPU/内存，不阻塞 GUI 主线程。"""
+"""运行监控：后台线程采集 PID/CPU/内存，不阻塞 GUI 主线程。
+
+两份数据严格区分，避免混用：
+- _Collector._targets：{pid: 进程创建时间(float)}，仅用于校验 PID 未被复用；
+- Monitor._metrics：{pid: {"cpu", "memory", "threads", "status"}}，真正的采集指标，
+  供运行监控界面与 /api/status 共同读取，带锁跨线程安全访问。
+"""
 
 from __future__ import annotations
 
@@ -15,12 +21,13 @@ class _Collector(QThread):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._lock = threading.Lock()
-        self._snapshot: dict[int, float | None] = {}
+        self._targets: dict[int, float | None] = {}
         self._running = True
 
-    def update_snapshot(self, snapshot: dict[int, float | None]) -> None:
+    def update_targets(self, targets: dict[int, float | None]) -> None:
+        """更新待采集目标：{pid: 进程创建时间}，不是指标数据。"""
         with self._lock:
-            self._snapshot = dict(snapshot)
+            self._targets = dict(targets)
 
     def stop(self) -> None:
         self._running = False
@@ -30,9 +37,9 @@ class _Collector(QThread):
     def run(self) -> None:
         while self._running and not self.isInterruptionRequested():
             with self._lock:
-                snapshot = dict(self._snapshot)
+                targets = dict(self._targets)
             metrics: dict[int, dict] = {}
-            for pid, create_time in snapshot.items():
+            for pid, create_time in targets.items():
                 try:
                     proc = psutil.Process(pid)
                     if create_time is not None and abs(proc.create_time() - create_time) > 2.0:
@@ -63,10 +70,24 @@ class Monitor(QObject):
         super().__init__(parent)
         self.pm = process_manager
         self.interval_ms = max(500, interval_ms)
+        self._metrics_lock = threading.Lock()
+        self._metrics: dict[int, dict] = {}
         self._collector = _Collector(self)
-        self._collector.metrics_ready.connect(self.metrics_ready)
+        self._collector.metrics_ready.connect(self._on_metrics)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
+
+    def metrics(self) -> dict[int, dict]:
+        """线程安全地读取最新采集指标副本，供 /api/status 等后台线程使用。"""
+        with self._metrics_lock:
+            return dict(self._metrics)
+
+    def _on_metrics(self, data: dict[int, dict]) -> None:
+        if not isinstance(data, dict):
+            return
+        with self._metrics_lock:
+            self._metrics = {pid: dict(v) for pid, v in data.items() if isinstance(v, dict)}
+        self.metrics_ready.emit(self.metrics())
 
     def start(self) -> None:
         self._timer.start(self.interval_ms)
@@ -77,6 +98,8 @@ class Monitor(QObject):
     def stop(self) -> None:
         self._timer.stop()
         self._collector.stop()
+        with self._metrics_lock:
+            self._metrics = {}
 
     def set_interval(self, ms: int) -> None:
         self.interval_ms = max(500, int(ms))
@@ -84,5 +107,5 @@ class Monitor(QObject):
             self._timer.start(self.interval_ms)
 
     def _tick(self) -> None:
-        # 主线程只读取纯数据快照，实际 psutil 采集在 _Collector 线程完成
-        self._collector.update_snapshot(self.pm.active_pids())
+        # 主线程只把进程创建时间快照交给采集线程，实际 psutil 采集在 _Collector 线程完成
+        self._collector.update_targets(self.pm.active_pids())

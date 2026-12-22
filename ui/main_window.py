@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
@@ -150,25 +153,43 @@ class MainWindow(QMainWindow):
         p = self.db.get_program(program_id)
         return p["display_name"] if p else f"程序 {program_id}"
 
+    @staticmethod
+    def _is_self_program(program: dict) -> bool:
+        """判断登记的程序是否指向管理中心本体（本体一律屏蔽，不监控、不推送）。"""
+        path = str(program.get("path", "")).lower()
+        name = str(program.get("display_name", "")).lower()
+        if "pythoncontrolcenter.exe" in path or "pythoncontrolcenter" in name:
+            return True
+        if not getattr(sys, "frozen", False) and "pythoncontrolcenter" in path \
+                and path.endswith("main.py"):
+            return True
+        return False
+
     def _status_snapshot(self) -> dict:
         """供本机 HTTP 服务读取的纯数据快照，不触碰任何 Qt 控件。"""
         statuses = self.pm.status_map()
         active = self.pm.active_pids()
+        metrics = self.monitor.metrics()
+        self_pid = os.getpid()
         result = []
         for p in self.db.list_programs():
-            pid = p["id"]
-            st = statuses.get(pid, "not_started")
-            entry = self.pm.entry(pid)
+            entry = self.pm.entry(p["id"])
             os_pid = entry.pid if entry else None
-            m = self.monitor._collector._snapshot.get(os_pid) if os_pid else None
+            # 屏蔽管理中心本体进程与本体端口，不把自己当成受管程序上报
+            if (os_pid and os_pid == self_pid) or self._is_self_program(p):
+                continue
+            m = metrics.get(os_pid) if os_pid else None
+            if not isinstance(m, dict):
+                m = None
             result.append({
-                "id": pid, "name": p["display_name"], "status": st,
+                "id": p["id"], "name": p["display_name"],
+                "status": statuses.get(p["id"], "not_started"),
                 "pid": os_pid, "cpu": m.get("cpu") if m else None,
                 "memory": m.get("memory") if m else None,
-                "uptime": round(self.pm.runtime_seconds(pid), 1),
+                "uptime": round(self.pm.runtime_seconds(p["id"]), 1),
             })
-        return {"running": self.pm.running_count(), "programs": result,
-                "active_os_pids": len(active)}
+        return {"running": sum(1 for r in result if r["status"] in ("starting", "running")),
+                "programs": result, "active_os_pids": len(active)}
 
     def _process_callback_commands(self) -> None:
         for cmd in self.callback.drain_commands():
