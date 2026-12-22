@@ -52,6 +52,7 @@ class MainWindow(QMainWindow):
         self._nav_buttons: list[QPushButton] = []
         self._auto_launch_id = auto_launch_id
         self._closing = False
+        self._last_logs_refresh = 0.0
         self._build_ui()
         self._connect_signals()
         self._apply_window_position()
@@ -288,7 +289,11 @@ class MainWindow(QMainWindow):
         elif current is self.monitor_page:
             self.monitor_page.refresh()
         elif current is self.logs:
-            self.logs.refresh()
+            import time
+            now = time.monotonic()
+            if now - self._last_logs_refresh >= 6.0:
+                self._last_logs_refresh = now
+                self.logs.refresh()
         elif current is self.batch:
             self.batch.refresh()
         elif current is self.programs:

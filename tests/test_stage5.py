@@ -61,7 +61,10 @@ def main():
         log.start("自检程序", 1, 123)
         log.stdout("自检程序", "输出一行\n", 1)
         lp = LogPage(db, log)
-        lp.refresh()
+        deadline = time.time() + 5
+        while time.time() < deadline and lp.tbl_file.rowCount() < 1:
+            app.processEvents()
+            time.sleep(0.02)
         assert lp.tbl_file.rowCount() >= 1
         assert lp.tbl_db.rowCount() >= 1
         ep = EnvironmentPage(db, log)

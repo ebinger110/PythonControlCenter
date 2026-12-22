@@ -131,31 +131,38 @@ class LogCenter:
             dirs = sorted(p for p in self.root.iterdir() if p.is_dir())
         files: list[Path] = []
         for folder in dirs:
-            for f in sorted(folder.glob("*.log")):
+            for f in sorted(folder.glob("*.log"), reverse=True):
                 day = f.stem.split(".")[0]
                 if start_date and day < start_date:
                     continue
                 if end_date and day > end_date:
                     continue
                 files.append(f)
+        # 按文件名倒序：同一天内 .log 优先于 .1.log、.2.log 等轮转文件
+        files.sort(key=lambda p: (p.stem.split(".")[0], p.name), reverse=True)
         return files
 
     def search(self, program_name: str | None = None,
                category: str | None = None, keyword: str | None = None,
                start_date: str | None = None, end_date: str | None = None,
-               limit: int = 500) -> list[dict]:
-        """从日志文件读取并按条件过滤，返回按时间倒序的日志记录。"""
+               limit: int = 500, max_lines_per_file: int = 20000) -> list[dict]:
+        """从日志文件读取并按条件过滤，返回按时间倒序的日志记录。
+
+        性能保护：只从最新文件开始读、单文件最多读末尾 max_lines_per_file 行、
+        凑够 limit 条立即停止，避免服务器海量日志卡死界面。
+        """
         results: list[dict] = []
         cat = category.upper() if category else None
         key = keyword.lower() if keyword else None
         for file_path in self._iter_files(program_name, start_date, end_date):
             owner = file_path.parent.name
             try:
-                text = file_path.read_text(encoding="utf-8", errors="replace")
+                with file_path.open("r", encoding="utf-8", errors="replace") as fh:
+                    lines = fh.readlines()[-max_lines_per_file:]
             except OSError:
                 continue
-            for line in text.splitlines():
-                match = LINE_PATTERN.match(line)
+            for line in reversed(lines):
+                match = LINE_PATTERN.match(line.rstrip("\r\n"))
                 if not match:
                     continue
                 row = match.groupdict()
@@ -171,8 +178,10 @@ class LogCenter:
                     "message": row["message"],
                     "file": str(file_path),
                 })
+                if len(results) >= limit:
+                    return results
         results.sort(key=lambda r: (r["time"], r["file"]), reverse=True)
-        return results[:limit]
+        return results
 
     def clean_old_logs(self, retention_days: int = 30) -> int:
         """删除超过保留天数的日志文件，返回删除文件数。"""
@@ -198,7 +207,8 @@ class LogCenter:
         return removed
 
     def export_logs(self, dest: str | Path, records: list[dict] | None = None) -> Path:
-        rows = records if records is not None else self.search(limit=100000)
+        rows = records if records is not None else self.search(
+            limit=100000, max_lines_per_file=10 ** 9)
         target = Path(dest)
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("w", encoding="utf-8") as fh:

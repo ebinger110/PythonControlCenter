@@ -77,9 +77,11 @@ class ShortcutPage(QWidget):
         self.dir_list = QTableWidget(0, 2)
         self.dir_list.setHorizontalHeaderLabels(["目录路径", "操作"])
         self.dir_list.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.dir_list.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.dir_list.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
+        self.dir_list.setColumnWidth(1, 78)
         self.dir_list.verticalHeader().setVisible(False)
-        self.dir_list.setMaximumHeight(150)
+        self.dir_list.verticalHeader().setDefaultSectionSize(30)
+        self.dir_list.setMaximumHeight(168)
         for d in self._dirs:
             self._append_dir_row(d)
         tl.addWidget(self.dir_list)
@@ -150,6 +152,7 @@ class ShortcutPage(QWidget):
         self.dir_list.insertRow(row)
         self.dir_list.setItem(row, 0, QTableWidgetItem(path))
         btn = QPushButton("移除")
+        btn.setFixedSize(56, 22)
         btn.clicked.connect(lambda _=False, r=row: self._remove_dir_row(r))
         self.dir_list.setCellWidget(row, 1, btn)
 

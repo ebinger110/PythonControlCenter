@@ -92,9 +92,12 @@ class BatchPage(QWidget):
         self.tbl_members.setHorizontalHeaderLabels(["顺序", "程序名称", "分类", "状态", "启动延迟(s)"])
         self.tbl_members.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.tbl_members.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        for c in (2, 3, 4):
-            self.tbl_members.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeToContents)
+        self.tbl_members.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.tbl_members.horizontalHeader().setSectionResizeMode(3, QHeaderView.Fixed)
+        self.tbl_members.setColumnWidth(3, 88)
+        self.tbl_members.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
         self.tbl_members.verticalHeader().setVisible(False)
+        self.tbl_members.verticalHeader().setDefaultSectionSize(32)
         right.addWidget(self.tbl_members)
 
         order_row = QHBoxLayout()
