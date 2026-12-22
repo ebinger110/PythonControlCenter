@@ -140,7 +140,7 @@ class MainWindow(QMainWindow):
             win.destroyed.connect(lambda _=None, pid=program_id: self._log_windows.pop(pid, None))
         if self.pm.status(program_id) not in ("starting", "running", "stopping"):
             self.pm.start_program(program_id, "manual_live_log")
-        win.show()
+        win.showNormal()
         win.raise_()
         win.activateWindow()
 

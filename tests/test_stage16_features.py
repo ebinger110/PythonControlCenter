@@ -14,6 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from core.database import Database
@@ -119,11 +120,26 @@ def main():
     win._open_live_log(pid)
     viewer = win._log_windows[pid]
     assert viewer.isVisible()
+    assert viewer.windowFlags() & Qt.Window, "实时日志窗口必须是独立顶层窗口"
+    assert viewer.btn_close.text() == "关闭窗口（不停止程序）"
     pump(cond=lambda: win.pm.status(pid) == "running", timeout=6.0)
     pump(cond=lambda: "LIVE_LINE_ONE_中文" in viewer.text.toPlainText(), timeout=6.0)
     pump(cond=lambda: "LIVE_LINE_TWO" in viewer.text.toPlainText(), timeout=6.0)
     assert "LIVE_LINE_ONE_中文" in viewer.text.toPlainText()
+    # 关闭窗口不应停止程序
+    viewer.btn_close.click()
+    APP.processEvents()
+    assert win.pm.status(pid) == "running"
+    assert pid not in win._log_windows
+    win._open_live_log(pid)
+    assert win._log_windows[pid].isVisible()
     print("3. 独立实时日志窗口 PASS")
+
+    # 调用说明页
+    guide = win.webhook_page.guide_text()
+    assert "/api/status" in guide and "/api/callback" in guide and "回调地址" in guide
+    assert win.webhook_page.tabs.count() == 2
+    print("3b. 回调调用说明 PASS")
 
     # 启动必然失败的程序，验证异常事件推送
     win.pm.start_program(2, "manual")

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QMessageBox, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QMessageBox, QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem,
+    QTextEdit, QVBoxLayout, QWidget,
 )
 
 from core.webhook import DEFAULT_EVENTS, DEFAULT_PORT, DEFAULT_URL, EVENT_CHOICES
@@ -96,13 +97,24 @@ class WebhookPage(QWidget):
         el = QVBoxLayout(events)
         el.setContentsMargins(14, 10, 14, 12)
         el.setSpacing(8)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._build_events_tab(), "最近推送与回调事件")
+        self.tabs.addTab(self._build_guide_tab(), "调用说明（回调地址 / 接口 / 示例）")
+        el.addWidget(self.tabs, 1)
+        root.addWidget(events, 1)
+
+    def _build_events_tab(self) -> QWidget:
+        tab = QWidget()
+        lay = QVBoxLayout(tab)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
         er = QHBoxLayout()
-        er.addWidget(SectionTitle("最近推送与回调事件"))
+        er.addWidget(SectionTitle("事件记录（推送失败会标红，可点刷新查看结果）"))
         er.addStretch()
         btn_refresh = IconButton("刷新")
         btn_refresh.clicked.connect(self.refresh_events)
         er.addWidget(btn_refresh)
-        el.addLayout(er)
+        lay.addLayout(er)
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(["时间", "方向", "事件", "程序", "结果", "详情"])
@@ -112,8 +124,77 @@ class WebhookPage(QWidget):
         for col in range(5):
             self.table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
-        el.addWidget(self.table, 1)
-        root.addWidget(events, 1)
+        lay.addWidget(self.table, 1)
+        return tab
+
+    def _build_guide_tab(self) -> QWidget:
+        tab = QWidget()
+        lay = QVBoxLayout(tab)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        bar = QHBoxLayout()
+        bar.addWidget(SectionTitle("回调地址与调用说明"))
+        bar.addStretch()
+        btn_copy = IconButton("复制说明")
+        btn_copy.clicked.connect(lambda: QApplication.clipboard().setText(self.txt_guide.toPlainText()))
+        bar.addWidget(btn_copy)
+        lay.addLayout(bar)
+        self.txt_guide = QTextEdit()
+        self.txt_guide.setObjectName("LiveLogText")
+        self.txt_guide.setReadOnly(True)
+        self.txt_guide.setPlainText(self.guide_text())
+        lay.addWidget(self.txt_guide, 1)
+        return tab
+
+    def guide_text(self) -> str:
+        port = self.service.port()
+        url = self.service.target_url()
+        return f"""【一、回调地址是什么】
+1. 本机内置服务地址：http://127.0.0.1:{port}
+   （只允许本机访问，端口在上方「自定义端口」里改，开关「开启本机 HTTP 服务」控制启停）
+2. 异常推送目标地址：{url}
+   程序出问题时，管理中心会向这个地址 POST 一条 JSON。
+   默认填的是本机的 /api/callback，便于直接在「最近事件」里看到推送效果。
+   要推到自己的服务器、QQ 机器人或第三方 Webhook，就把「回调地址」改成对应 URL。
+3. 若填写了「访问令牌」，每次推送会附带请求头：
+   X-Token: <令牌>
+   Authorization: Bearer <令牌>
+
+【二、本程序提供的接口（先开启本机 HTTP 服务）】
+GET  http://127.0.0.1:{port}/api/status     查看所有程序运行状态
+GET  http://127.0.0.1:{port}/api/events     查看最近推送与回调事件
+GET  http://127.0.0.1:{port}/api/health     健康检查，返回 ok
+POST http://127.0.0.1:{port}/api/callback   接收外部系统发来的回调（写进事件记录）
+POST http://127.0.0.1:{port}/api/command    远程启停（默认关闭，需勾选「允许远程控制」）
+     请求体示例：{{"action": "start", "program_id": 1}}
+     action 可取：start / stop / stop_all
+
+【三、程序异常时推送的 JSON 格式】
+POST {url}
+Content-Type: application/json
+
+{{
+  "app": "PythonControlCenter",
+  "version": "1.0.0",
+  "time": "2026-12-23 06:09:11",
+  "event": "crashed",
+  "program_id": 3,
+  "program": "一站到底",
+  "detail": "程序报错退出，退出码=1（进程已自行结束）",
+  "exit_code": 1
+}}
+event 取值：launch_failed（启动失败）、crashed（异常退出）、
+auto_restart（自动重启）、restart_limit（达到重试上限）、
+started（启动成功）、stopped（正常停止）。可在「推送事件」里勾选。
+
+【四、命令行测试示例】
+curl http://127.0.0.1:{port}/api/status
+curl -X POST http://127.0.0.1:{port}/api/callback -H "Content-Type: application/json" -d "{{\\"program\\":\\"测试\\",\\"msg\\":\\"hello\\"}}"
+
+【五、说明】
+- 推送在后台线程执行，超时 4 秒、失败自动重试 1 次，不会卡住界面。
+- 服务只绑定 127.0.0.1，不对外网开放；远程控制默认关闭，需要时再开。
+- 点上方「测试推送」可立即验证回调地址是否通顺。"""
 
     def _load(self) -> None:
         self.cb_server.setChecked(self.service.server_enabled())
@@ -155,6 +236,7 @@ class WebhookPage(QWidget):
             self.service.stop_server()
         ok, msg = self.service.sync_with_setting()
         self._on_status_changed(self.service.is_running(), msg)
+        self.txt_guide.setPlainText(self.guide_text())
         self.log.system(f"回调配置已保存：{msg}")
         QMessageBox.information(self, "已保存", msg if ok else f"配置已保存，但{msg}")
 

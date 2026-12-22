@@ -6,10 +6,9 @@ import os
 from datetime import datetime
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QDesktopServices, QTextCursor
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QTextEdit, QVBoxLayout, QWidget,
+    QCheckBox, QHBoxLayout, QLabel, QLineEdit, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from .common import IconButton
@@ -27,6 +26,8 @@ class LiveLogWindow(QWidget):
         self.program = db.get_program(program_id) or {}
         self.name = self.program.get("display_name", f"程序 {program_id}")
         self.setWindowTitle(f"实时日志 · {self.name}")
+        # 必须是独立顶层窗口，带标题栏与右上角关闭按钮，不能嵌在主窗口里
+        self.setWindowFlags(Qt.Window | Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
         self.resize(920, 580)
         self.setAttribute(Qt.WA_DeleteOnClose, True)
         self._build_ui()
@@ -50,16 +51,19 @@ class LiveLogWindow(QWidget):
         bar.addStretch()
         self.btn_start = IconButton("启动程序", object_name="Success")
         self.btn_stop = IconButton("停止程序", object_name="Danger")
+        self.btn_close = IconButton("关闭窗口（不停止程序）")
         self.btn_clear = IconButton("清空显示")
         self.btn_open_dir = IconButton("打开日志目录")
         self.cb_autoscroll = QCheckBox("自动滚动")
         self.cb_autoscroll.setChecked(True)
+        self.cb_close_on_exit = QCheckBox("程序结束后自动关窗")
         self.ed_filter = QLineEdit()
         self.ed_filter.setPlaceholderText("仅看包含关键词的行...")
-        self.ed_filter.setFixedWidth(190)
+        self.ed_filter.setFixedWidth(180)
         self.ed_filter.textChanged.connect(self._apply_filter)
-        for w in (self.ed_filter, self.cb_autoscroll, self.btn_start,
-                  self.btn_stop, self.btn_clear, self.btn_open_dir):
+        for w in (self.ed_filter, self.cb_autoscroll, self.cb_close_on_exit,
+                  self.btn_start, self.btn_stop, self.btn_clear,
+                  self.btn_open_dir, self.btn_close):
             bar.addWidget(w)
         root.addLayout(bar)
 
@@ -72,8 +76,10 @@ class LiveLogWindow(QWidget):
 
         self.btn_start.clicked.connect(self._start)
         self.btn_stop.clicked.connect(self._stop)
+        self.btn_close.clicked.connect(self.close)
         self.btn_clear.clicked.connect(self.text.clear)
         self.btn_open_dir.clicked.connect(self._open_log_dir)
+        QShortcut(QKeySequence("Esc"), self, activated=self.close)
 
     def _load_history(self) -> None:
         try:
@@ -123,6 +129,8 @@ class LiveLogWindow(QWidget):
             self._append(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] [STOP] 已结束，退出码={code}，状态={status}",
                          status in ("crashed", "launch_failed"))
             self._update_status()
+            if self.cb_close_on_exit.isChecked():
+                self.close()
 
     def _on_failed(self, program_id: int, reason: str) -> None:
         if program_id == self.program_id:
