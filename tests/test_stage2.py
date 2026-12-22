@@ -11,12 +11,12 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication
 from core.database import Database
 from ui.dashboard import DashboardPage
-from core.paths import resource_dir
+from core.paths import load_stylesheet,  resource_dir
 
 
 def main():
     app = QApplication.instance() or QApplication([])
-    qss = (resource_dir() / "resources" / "styles" / "dark_tech.qss").read_text(encoding="utf-8")
+    qss = load_stylesheet()
     app.setStyleSheet(qss)
     tmp = Path(tempfile.mkdtemp(prefix="pcc_stage2_", dir="G:/Temp"))
     db = Database(tmp / "test.db")

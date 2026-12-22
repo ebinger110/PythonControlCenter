@@ -36,6 +36,15 @@ def base_dir() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def load_stylesheet() -> str:
+    """读取深色主题 QSS，并把资源占位符替换为实际图标目录（兼容源码与打包模式）。"""
+    qss = resource_dir() / "resources" / "styles" / "dark_tech.qss"
+    if not qss.is_file():
+        return ""
+    icons = (resource_dir() / "resources" / "icons").as_posix()
+    return qss.read_text(encoding="utf-8").replace("{RES_ICONS}", icons)
+
+
 def resource_dir() -> Path:
     """返回只读资源根目录。"""
     if is_frozen():

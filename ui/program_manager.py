@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
@@ -111,17 +113,31 @@ class ProgramManagerPage(QWidget):
         self.table.setHorizontalHeaderLabels(COLUMNS)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
-        self.table.setColumnWidth(0, 38)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
-        self.table.setColumnWidth(1, 38)
-        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Fixed)
-        self.table.setColumnWidth(4, 88)
-        for col in (2, 3, 6, 7, 8, 9):
-            self.table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
+        # 长路径中间省略，保留开头盘符与末尾文件名，便于区分程序
+        self.table.setTextElideMode(Qt.ElideMiddle)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.Fixed)
+        header.setSectionResizeMode(1, QHeaderView.Fixed)
+        header.setSectionResizeMode(2, QHeaderView.Interactive)
+        header.setSectionResizeMode(3, QHeaderView.Fixed)
+        header.setSectionResizeMode(4, QHeaderView.Fixed)
+        header.setSectionResizeMode(5, QHeaderView.Stretch)   # 程序路径占满剩余宽度
+        header.setSectionResizeMode(6, QHeaderView.Interactive)
+        header.setSectionResizeMode(7, QHeaderView.Interactive)
+        header.setSectionResizeMode(8, QHeaderView.Fixed)
+        header.setSectionResizeMode(9, QHeaderView.Interactive)
+        self.table.setColumnWidth(0, 42)
+        self.table.setColumnWidth(1, 36)
+        self.table.setColumnWidth(2, 150)
+        self.table.setColumnWidth(3, 78)
+        self.table.setColumnWidth(4, 92)
+        self.table.setColumnWidth(6, 150)
+        self.table.setColumnWidth(7, 100)
+        self.table.setColumnWidth(8, 68)
+        self.table.setColumnWidth(9, 130)
+        self.table.setMinimumWidth(720)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(32)
+        self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.doubleClicked.connect(self._on_double_click)
         body.addWidget(self.table, 1)
         root.addLayout(body, 1)
@@ -192,8 +208,11 @@ class ProgramManagerPage(QWidget):
         clear_cell_widgets(self.table)
         self._rows = rows
         self.table.setRowCount(len(rows))
+        env_names = {e["python_path"].lower(): e["name"] for e in self.db.list_environments()}
         for i, p in enumerate(rows):
             cb = QCheckBox()
+            cb.setObjectName("RowCheck")
+            cb.setToolTip("勾选后可批量操作")
             cb.setChecked(False)
             self.table.setCellWidget(i, 0, cb)
             fav = QTableWidgetItem("★" if p.get("favorite") else "☆")
@@ -202,15 +221,24 @@ class ProgramManagerPage(QWidget):
             self.table.setItem(i, 1, fav)
             name_item = QTableWidgetItem(p["display_name"])
             name_item.setData(Qt.UserRole, p["id"])
-            name_item.setToolTip(f"双击启动：{p['display_name']}")
+            name_item.setToolTip(f"双击启动：{p['display_name']}\n路径：{p.get('path', '')}")
             self.table.setItem(i, 2, name_item)
             self.table.setItem(i, 3, QTableWidgetItem(p.get("category", "")))
             self.table.setCellWidget(i, 4, StatusBadge(self.pm.status(p["id"])))
-            for col, key in ((5, "path"), (6, "interpreter"), (7, "arguments")):
-                val = p.get(key) or ("默认环境" if key == "interpreter" else "")
+            for col, key in ((5, "path"), (7, "arguments")):
+                val = p.get(key) or ""
                 item = QTableWidgetItem(val)
                 item.setToolTip(val)
                 self.table.setItem(i, col, item)
+            interp = p.get("interpreter") or ""
+            if interp:
+                short = env_names.get(interp.lower(), Path(interp).name)
+                interp_item = QTableWidgetItem(short)
+                interp_item.setToolTip(interp)
+            else:
+                interp_item = QTableWidgetItem("默认环境")
+                interp_item.setToolTip("使用「系统设置」中指定的默认 Python 环境")
+            self.table.setItem(i, 6, interp_item)
             self.table.setItem(i, 8, QTableWidgetItem(f"{p.get('launch_delay', 0):.1f}"))
             self.table.setItem(i, 9, QTableWidgetItem(p.get("notes", "")))
 

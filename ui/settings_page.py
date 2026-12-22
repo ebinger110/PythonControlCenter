@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
@@ -12,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.startup import APP_RUN_NAME, app_command, get_startup_entry, set_startup_entry
-from .common import CardFrame, IconButton, PageHeader, SectionTitle
+from .common import CardFrame, IconButton, PageHeader, SectionTitle, add_form_row, scrollable
 
 
 class SettingsPage(QWidget):
@@ -24,69 +25,73 @@ class SettingsPage(QWidget):
         self._load()
 
     def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
+        content = QWidget()
+        root = QVBoxLayout(content)
         root.setContentsMargins(24, 20, 24, 20)
         root.setSpacing(12)
         root.addWidget(PageHeader("系统设置", "所有设置自动保存到本地数据库与配置文件"))
 
         card = CardFrame()
         form = QFormLayout(card)
-        form.setSpacing(10)
-        form.setContentsMargins(16, 12, 16, 12)
+        form.setSpacing(12)
+        form.setVerticalSpacing(12)
+        form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        form.setContentsMargins(16, 14, 16, 14)
 
         self.cb_autostart_app = QCheckBox("开机自动启动管理中心（写入当前用户启动项，需确认）")
-        form.addRow("开机启动", self.cb_autostart_app)
+        add_form_row(form, "开机启动", self.cb_autostart_app, parent=card)
 
         self.cb_default_python = QComboBox()
-        self.cb_default_python.setMinimumWidth(380)
-        form.addRow("默认 Python 环境", self.cb_default_python)
+        self.cb_default_python.setMinimumWidth(320)
+        self.cb_default_python.setToolTip("选择默认 Python 解释器；完整路径可在「环境管理」查看")
+        add_form_row(form, "默认 Python 环境", self.cb_default_python, parent=card)
 
         scan_row = QHBoxLayout()
         self.ed_scan_dirs = QLineEdit()
-        self.ed_scan_dirs.setPlaceholderText("多个目录用分号 ; 分隔")
+        self.ed_scan_dirs.setPlaceholderText("多个目录用分号 ; 分隔（可留空）")
         btn_scan_browse = QPushButton("选择...")
         btn_scan_browse.clicked.connect(self._browse_scan_dir)
         scan_row.addWidget(self.ed_scan_dirs, 1)
         scan_row.addWidget(btn_scan_browse)
-        form.addRow("默认扫描目录", scan_row)
+        add_form_row(form, "默认扫描目录", scan_row, parent=card)
 
         self.sp_batch_interval = QDoubleSpinBox()
         self.sp_batch_interval.setRange(0.0, 30.0)
         self.sp_batch_interval.setDecimals(1)
         self.sp_batch_interval.setSuffix(" 秒")
-        form.addRow("批量启动间隔", self.sp_batch_interval)
+        add_form_row(form, "批量启动间隔", self.sp_batch_interval, parent=card)
 
         self.sp_refresh = QSpinBox()
         self.sp_refresh.setRange(500, 30000)
         self.sp_refresh.setSingleStep(500)
         self.sp_refresh.setSuffix(" ms")
-        form.addRow("自动刷新间隔", self.sp_refresh)
+        add_form_row(form, "自动刷新间隔", self.sp_refresh, parent=card)
 
         self.sp_log_days = QSpinBox()
         self.sp_log_days.setRange(1, 365)
         self.sp_log_days.setSuffix(" 天")
-        form.addRow("日志保存天数", self.sp_log_days)
+        add_form_row(form, "日志保存天数", self.sp_log_days, parent=card)
 
         self.sp_log_mb = QSpinBox()
         self.sp_log_mb.setRange(1, 100)
         self.sp_log_mb.setSuffix(" MB / 单文件")
-        form.addRow("日志轮转大小", self.sp_log_mb)
+        add_form_row(form, "日志轮转大小", self.sp_log_mb, parent=card)
 
         self.cb_auto_scan = QCheckBox("启动时自动扫描默认目录（只登记，不运行）")
-        form.addRow("自动扫描", self.cb_auto_scan)
+        add_form_row(form, "自动扫描", self.cb_auto_scan, parent=card)
 
         self.cb_minimize_tray = QCheckBox("最小化时隐藏到任务栏托盘（双击托盘图标恢复）")
-        form.addRow("托盘最小化", self.cb_minimize_tray)
+        add_form_row(form, "托盘最小化", self.cb_minimize_tray, parent=card)
         self.cb_close_tray = QCheckBox("关闭主窗口时最小化到托盘运行（不退出，子程序继续运行）")
-        form.addRow("托盘运行", self.cb_close_tray)
+        add_form_row(form, "托盘运行", self.cb_close_tray, parent=card)
 
         self.cb_window_pos = QComboBox()
         self.cb_window_pos.addItems(["记住上次位置", "启动时居中", "最大化启动"])
-        form.addRow("窗口启动位置", self.cb_window_pos)
+        add_form_row(form, "窗口启动位置", self.cb_window_pos, parent=card)
 
         self.cb_theme = QComboBox()
         self.cb_theme.addItems(["dark_tech（深色科技风）"])
-        form.addRow("软件主题", self.cb_theme)
+        add_form_row(form, "软件主题", self.cb_theme, parent=card)
 
         root.addWidget(card)
 
@@ -120,6 +125,9 @@ class SettingsPage(QWidget):
             "• 所有开机启动操作都会先征求您的确认。"))
         root.addWidget(backup_card)
         root.addStretch()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scrollable(content))
 
     def _browse_scan_dir(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "添加默认扫描目录")
@@ -131,8 +139,14 @@ class SettingsPage(QWidget):
         self.cb_autostart_app.setChecked(bool(get_startup_entry(APP_RUN_NAME)))
         self.cb_default_python.clear()
         self.cb_default_python.addItem("（跟随系统默认）", "")
-        for env in self.db.list_environments():
-            self.cb_default_python.addItem(f"{env['name']} · {env['version']}", env["python_path"])
+        for idx_env, env in enumerate(self.db.list_environments(), 1):
+            label = f"{idx_env}. {env['name']} · {env['version']}"
+            self.cb_default_python.addItem(label, env["python_path"])
+            self.cb_default_python.setItemData(
+                self.cb_default_python.count() - 1,
+                f"路径：{env['python_path']}\n版本：{env['version'] or '未知'}",
+                Qt.ToolTipRole,
+            )
         default_py = self.db.get_setting("default_python", "")
         idx = self.cb_default_python.findData(default_py)
         self.cb_default_python.setCurrentIndex(max(0, idx))

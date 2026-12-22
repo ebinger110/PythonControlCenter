@@ -21,16 +21,16 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from core.database import Database
 from core.logger import LogCenter
-from core.paths import APP_NAME, resource_dir, settings_path
+from core.paths import APP_NAME, load_stylesheet, resource_dir, settings_path
 from ui.main_window import MainWindow
 
 SERVER_NAME = "PythonControlCenter_SingleInstance"
 
 
 def load_style(app: QApplication) -> None:
-    qss = resource_dir() / "resources" / "styles" / "dark_tech.qss"
-    if qss.is_file():
-        app.setStyleSheet(qss.read_text(encoding="utf-8"))
+    sheet = load_stylesheet()
+    if sheet:
+        app.setStyleSheet(sheet)
 
 
 def ensure_settings_file(db: Database) -> None:

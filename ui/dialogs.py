@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.paths import safe_path_text
+from .common import SectionTitle, add_form_row, scrollable
 
 DELAY_MARK = "  [延迟 "
 
@@ -45,20 +46,36 @@ class ProgramDialog(QDialog):
         self.program = program or {}
         self.data: dict = {}
         self.setWindowTitle("编辑程序配置" if program else "添加新程序")
-        self.setMinimumWidth(620)
+        self.setMinimumWidth(680)
+        self.setMinimumHeight(640)
         self._build_ui()
         self._load()
 
     def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
+        content = QWidget()
+        root = QVBoxLayout(content)
+        root.setContentsMargins(20, 16, 20, 16)
+        root.setSpacing(10)
+
+        tip = QLabel(
+            "<span style='color:#fb7185;font-weight:700'>* 必填</span>"
+            "<span style='color:#8ba5c4'>　其余均为可选项，可留空；"
+            "「Python 解释器」留空表示使用「系统设置」里的默认 Python 环境。</span>")
+        tip.setObjectName("FormHint")
+        root.addWidget(tip)
+
         form = QFormLayout()
-        form.setSpacing(9)
+        form.setSpacing(10)
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
         self.ed_name = QLineEdit()
+        self.ed_name.setPlaceholderText("必填，例如：西游之旅")
         self.ed_original = QLineEdit()
         self.ed_original.setReadOnly(True)
+        self.ed_original.setPlaceholderText("选择文件后自动填充")
         self.ed_path = QLineEdit()
-        self.ed_path.setPlaceholderText("支持 .py / .pyw / .bat / .cmd / .exe")
+        self.ed_path.setPlaceholderText("必填，支持 .py / .pyw / .bat / .cmd / .exe")
         btn_path = QPushButton("浏览...")
         btn_path.clicked.connect(lambda: self._browse(self.ed_path, "选择程序文件", "file"))
         path_row = QHBoxLayout()
@@ -67,11 +84,18 @@ class ProgramDialog(QDialog):
 
         self.ed_interp = QComboBox()
         self.ed_interp.setEditable(True)
-        self.ed_interp.setPlaceholderText("留空使用默认环境，或从下拉框选择已识别环境")
-        self.ed_interp.addItem("", "")
-        for env in self.db.list_environments():
-            label = f"{env['name']} · {env['version'] or '版本未知'}"
+        self.ed_interp.setPlaceholderText("可选：留空=默认环境，点右侧小箭头选择已识别版本")
+        self.ed_interp.setMaxVisibleItems(8)
+        self.ed_interp.setToolTip("点右侧小三角展开已识别的 Python 版本；悬停每项可看完整路径")
+        self.ed_interp.addItem("（留空 = 使用默认环境）", "")
+        for idx_env, env in enumerate(self.db.list_environments(), 1):
+            label = f"{idx_env}. {env['name']} · {env['version'] or '版本未知'}"
             self.ed_interp.addItem(label, env["python_path"])
+            self.ed_interp.setItemData(
+                self.ed_interp.count() - 1,
+                f"路径：{env['python_path']}\n版本：{env['version'] or '未知'}",
+                Qt.ToolTipRole,
+            )
         self.ed_interp.setCurrentIndex(0)
         btn_interp = QPushButton("浏览...")
         btn_interp.clicked.connect(lambda: self._browse(self.ed_interp, "选择 python.exe", "python"))
@@ -80,7 +104,9 @@ class ProgramDialog(QDialog):
         interp_row.addWidget(btn_interp)
 
         self.ed_args = QLineEdit()
+        self.ed_args.setPlaceholderText("可选，例如 --port 8000")
         self.ed_workdir = QLineEdit()
+        self.ed_workdir.setPlaceholderText("可选，留空则使用程序所在目录")
         btn_workdir = QPushButton("浏览...")
         btn_workdir.clicked.connect(lambda: self._browse(self.ed_workdir, "选择工作目录", "dir"))
         workdir_row = QHBoxLayout()
@@ -91,25 +117,28 @@ class ProgramDialog(QDialog):
         for cat in self.db.list_categories():
             self.cb_category.addItem(cat["name"])
         self.ed_notes = QLineEdit()
+        self.ed_notes.setPlaceholderText("可选")
         self.ed_icon = QLineEdit()
+        self.ed_icon.setPlaceholderText("可选，支持 .ico / .png")
         btn_icon = QPushButton("浏览...")
         btn_icon.clicked.connect(lambda: self._browse(self.ed_icon, "选择图标", "icon"))
         icon_row = QHBoxLayout()
         icon_row.addWidget(self.ed_icon, 1)
         icon_row.addWidget(btn_icon)
 
-        form.addRow("显示名称 *", self.ed_name)
-        form.addRow("原始文件名", self.ed_original)
-        form.addRow("程序路径 *", path_row)
-        form.addRow("Python 解释器", interp_row)
-        form.addRow("启动参数", self.ed_args)
-        form.addRow("工作目录", workdir_row)
-        form.addRow("程序分类", self.cb_category)
-        form.addRow("备注", self.ed_notes)
-        form.addRow("自定义图标", icon_row)
+        add_form_row(form, "显示名称", self.ed_name, required=True, parent=content)
+        add_form_row(form, "原始文件名", self.ed_original, parent=content)
+        add_form_row(form, "程序路径", path_row, required=True, parent=content)
+        add_form_row(form, "Python 解释器", interp_row, parent=content)
+        add_form_row(form, "启动参数", self.ed_args, parent=content)
+        add_form_row(form, "工作目录", workdir_row, parent=content)
+        add_form_row(form, "程序分类", self.cb_category, parent=content)
+        add_form_row(form, "备注", self.ed_notes, parent=content)
+        add_form_row(form, "自定义图标", icon_row, parent=content)
         root.addLayout(form)
 
         # 启动与重启策略
+        root.addWidget(SectionTitle("启动与重启策略"))
         row1 = QHBoxLayout()
         self.cb_batch = QCheckBox("加入批量启动")
         self.cb_favorite = QCheckBox("收藏")
@@ -137,6 +166,7 @@ class ProgramDialog(QDialog):
         self.sp_interval.setRange(0.5, 3600)
         self.sp_interval.setDecimals(1)
         row2.addWidget(self.sp_interval)
+        row2.addStretch()
         root.addLayout(row2)
 
         row3 = QHBoxLayout()
@@ -151,6 +181,10 @@ class ProgramDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scrollable(content))
 
     def _browse(self, target: QLineEdit, title: str, kind: str) -> None:
         if kind == "dir":
@@ -216,8 +250,8 @@ class ProgramDialog(QDialog):
         item_text = self.ed_interp.itemText(idx) if idx >= 0 else ""
         item_data = self.ed_interp.itemData(idx) if idx >= 0 else None
         shown = self.ed_interp.currentText().strip()
-        # 选中下拉项时取真实路径，手动输入时取输入文本
-        interp_text = str(item_data) if (item_data and shown == item_text) else shown
+        # 选中下拉项时取该项绑定的真实路径（首项为空表示使用默认环境），手动输入时取输入文本
+        interp_text = str(item_data or "") if (idx >= 0 and shown == item_text) else shown
         interp = safe_path_text(interp_text) if interp_text else ""
         if interp_text and not Path(interp).is_file():
             QMessageBox.warning(

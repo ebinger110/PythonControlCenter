@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication
 from core.database import Database
 from core.logger import LogCenter
-from core.paths import resource_dir
+from core.paths import load_stylesheet,  resource_dir
 from ui.dialogs import BatchEditDialog, ExitDialog, GroupDialog, ProgramDialog
 from ui.main_window import MainWindow, NAV_ITEMS
 
@@ -26,7 +26,7 @@ def main():
     msyh = "C:/Windows/Fonts/msyh.ttc"
     if os.path.isfile(msyh):
         QFontDatabase.addApplicationFont(msyh)
-    qss = (resource_dir() / "resources" / "styles" / "dark_tech.qss").read_text(encoding="utf-8")
+    qss = load_stylesheet()
     app.setStyleSheet(qss)
     tmp = Path(tempfile.mkdtemp(prefix="pcc_shots_", dir="G:/Temp"))
     db = Database(tmp / "test.db")

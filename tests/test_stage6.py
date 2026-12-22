@@ -15,8 +15,8 @@ from ui.main_window import MainWindow, NAV_ITEMS
 
 def main():
     app = QApplication.instance() or QApplication([])
-    from core.paths import resource_dir
-    qss = (resource_dir() / "resources" / "styles" / "dark_tech.qss").read_text(encoding="utf-8")
+    from core.paths import load_stylesheet,  resource_dir
+    qss = load_stylesheet()
     app.setStyleSheet(qss)
     tmp = Path(tempfile.mkdtemp(prefix="pcc_stage6_", dir="G:/Temp"))
     try:

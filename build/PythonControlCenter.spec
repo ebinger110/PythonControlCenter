@@ -17,6 +17,8 @@ a = Analysis(
         (str(ICON), "resources/icons"),
         (str(ROOT / "resources" / "icons" / "avatar.jpg"), "resources/icons"),
         (str(ROOT / "resources" / "icons" / "avatar_round.png"), "resources/icons"),
+        (str(ROOT / "resources" / "icons" / "combo_down.png"), "resources/icons"),
+        (str(ROOT / "resources" / "icons" / "combo_up.png"), "resources/icons"),
     ],
     hiddenimports=[
         "win32com.client",

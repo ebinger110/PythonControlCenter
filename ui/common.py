@@ -81,6 +81,38 @@ class SectionTitle(QLabel):
         self.setObjectName("CardTitle")
 
 
+def form_label(text: str, required: bool = False, parent=None) -> QLabel:
+    """统一表单标签：右对齐、固定最小宽度，必填项用红色星号明确标出。"""
+    lbl = QLabel(parent)
+    lbl.setObjectName("FormLabel")
+    lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    plain = text.replace(" *", "").replace("*", "").strip()
+    if required:
+        lbl.setText(f"<span style='color:#b7d0ea'>{plain}</span> "
+                    "<span style='color:#fb7185;font-weight:700'>*</span>")
+        lbl.setToolTip("必填项")
+    else:
+        lbl.setText(plain)
+        lbl.setToolTip("可选项，可留空")
+    return lbl
+
+
+def add_form_row(form, label: str, field, required: bool = False, parent=None) -> None:
+    """向 QFormLayout 添加统一样式的表单行。"""
+    form.addRow(form_label(label, required, parent), field)
+
+
+def scrollable(widget: QWidget, parent=None):
+    """把表单卡片包进无边框滚动区，窗口缩小时滚动而不是压扁控件。"""
+    from PySide6.QtWidgets import QScrollArea
+    area = QScrollArea(parent)
+    area.setWidgetResizable(True)
+    area.setFrameShape(QScrollArea.NoFrame)
+    area.setWidget(widget)
+    area.setStyleSheet("QScrollArea { background: transparent; }")
+    return area
+
+
 class StatusBadge(QLabel):
     """彩色状态徽章。"""
 

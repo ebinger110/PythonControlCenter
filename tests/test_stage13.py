@@ -31,7 +31,7 @@ def main():
         dlg = ProgramDialog(db, program)
         assert dlg.ed_interp.isEditable()
         assert dlg.ed_interp.count() == 3  # 空项 + 2 个环境
-        assert dlg.ed_interp.itemText(1).startswith("系统 3.8.6")
+        assert dlg.ed_interp.itemText(1).startswith("1. 系统 3.8.6")
         print("step2: select env", flush=True)
 
         # 从下拉框选择环境：保存绝对路径
