@@ -9,7 +9,8 @@ from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
 
 class _Collector(QThread):
-    metrics_ready = Signal(dict)
+    # 跨线程 queued 连接不能声明 Signal(dict)，否则 PySide6 无法转换为 C++ 类型
+    metrics_ready = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -52,7 +53,7 @@ class _Collector(QThread):
 
 
 class Monitor(QObject):
-    metrics_ready = Signal(dict)
+    metrics_ready = Signal(object)
 
     def __init__(self, process_manager, interval_ms: int = 1500, parent=None):
         super().__init__(parent)

@@ -14,7 +14,7 @@ from .dialogs import DependencyDialog
 
 
 class EnvScanWorker(QThread):
-    done = Signal(dict)
+    done = Signal(object)
     failed = Signal(str)
 
     def __init__(self, manager: EnvironmentManager, roots: list[str]):

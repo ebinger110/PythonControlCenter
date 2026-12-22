@@ -56,8 +56,11 @@ class MonitorPage(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        for col in range(1, len(headers)):
+        for col in range(1, len(headers) - 1):
             self.table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(len(headers) - 1, QHeaderView.Fixed)
+        self.table.setColumnWidth(len(headers) - 1, 132)
+        self.table.verticalHeader().setDefaultSectionSize(34)
         root.addWidget(self.table, 1)
 
     def set_metrics(self, metrics: dict[int, dict]) -> None:
@@ -72,18 +75,18 @@ class MonitorPage(QWidget):
         st = self.pm.status(pid)
         if st in ("starting", "running", "stopping"):
             b1 = QPushButton("停止")
-            b1.setMinimumHeight(22)
+            b1.setFixedSize(56, 24)
             b1.clicked.connect(lambda _=False, p=pid: self.stop_requested.emit(p))
             b2 = QPushButton("强制")
             b2.setObjectName("Danger")
-            b2.setMinimumHeight(22)
+            b2.setFixedSize(56, 24)
             b2.clicked.connect(lambda _=False, p=pid: self.force_stop_requested.emit(p))
             lay.addWidget(b1)
             lay.addWidget(b2)
         else:
             b1 = QPushButton("启动")
             b1.setObjectName("Success")
-            b1.setMinimumHeight(22)
+            b1.setFixedSize(56, 24)
             b1.clicked.connect(lambda _=False, p=pid: self.start_requested.emit(p))
             lay.addWidget(b1)
         lay.addStretch()

@@ -17,7 +17,7 @@ from .common import CardFrame, IconButton, PageHeader, SectionTitle
 
 
 class ScanWorker(QThread):
-    finished_scan = Signal(list)
+    finished_scan = Signal(object)
     failed = Signal(str)
 
     def __init__(self, directories: list[str], recursive: bool, include_existing: bool, db):
