@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections import deque
@@ -85,6 +86,10 @@ class CallbackService(QObject):
 
     def is_running(self) -> bool:
         return self._server is not None
+
+    def running_port(self) -> int | None:
+        """服务实际监听的端口；未运行时返回 None。"""
+        return self._server.server_port if self._server is not None else None
 
     def recent_events(self, limit: int = 50) -> list[dict]:
         with self._lock:
@@ -258,15 +263,17 @@ class CallbackService(QObject):
         }
         if extra:
             payload.update(extra)
+        push_id = f"{time.time_ns()}-{threading.get_ident()}"
         self._add_event({
             "time": payload["time"], "direction": "推送", "event": event_type,
             "program": program_name, "detail": detail[:400] or url, "ok": None,
+            "_push_id": push_id,
         })
         self.events_changed.emit()
-        threading.Thread(target=self._post_payload, args=(url, payload),
+        threading.Thread(target=self._post_payload, args=(url, payload, push_id),
                          daemon=True, name="PCC-WebhookPush").start()
 
-    def _post_payload(self, url: str, payload: dict) -> None:
+    def _post_payload(self, url: str, payload: dict, push_id: str = "") -> None:
         token = self.db.get_setting("callback_token", "")
         headers = {"Content-Type": "application/json; charset=utf-8",
                    "User-Agent": f"{APP_NAME}/{APP_VERSION}"}
@@ -280,16 +287,22 @@ class CallbackService(QObject):
                 req = urllib.request.Request(url, data=body, headers=headers, method="POST")
                 with urllib.request.urlopen(req, timeout=4) as resp:
                     code = getattr(resp, "status", 200)
-                self._record_push_result(payload, True, f"HTTP {code}")
+                self._record_push_result(payload, True, f"HTTP {code}", push_id)
                 return
             except Exception as exc:
                 last_error = str(exc)
-        self._record_push_result(payload, False, last_error[:300])
+        self._record_push_result(payload, False, last_error[:300], push_id)
 
-    def _record_push_result(self, payload: dict, ok: bool, detail: str) -> None:
+    def _record_push_result(self, payload: dict, ok: bool, detail: str,
+                            push_id: str = "") -> None:
         with self._lock:
             for ev in reversed(self._events):
-                if (ev.get("direction") == "推送" and ev.get("event") == payload.get("event")
+                if push_id and ev.get("_push_id") == push_id:
+                    ev["ok"] = ok
+                    ev["detail"] = detail
+                    break
+                if (not push_id and ev.get("direction") == "推送"
+                        and ev.get("event") == payload.get("event")
                         and ev.get("program") == payload.get("program")
                         and ev.get("ok") is None):
                     ev["ok"] = ok

@@ -147,7 +147,7 @@ class WebhookPage(QWidget):
         return tab
 
     def guide_text(self) -> str:
-        port = self.service.port()
+        port = self.service.running_port() or self.service.port()
         url = self.service.target_url()
         return f"""【一、回调地址是什么】
 1. 本机内置服务地址：http://127.0.0.1:{port}
@@ -209,11 +209,12 @@ curl -X POST http://127.0.0.1:{port}/api/callback -H "Content-Type: application/
         self._on_status_changed(self.service.is_running(), "")
 
     def _on_status_changed(self, running: bool, msg: str = "") -> None:
-        port = self.sp_port.value()
+        port = self.service.running_port() or self.sp_port.value()
         self.lbl_status.setText(
             f"服务状态：运行中（http://127.0.0.1:{port}）" if running
             else f"服务状态：已关闭（端口 {port}）")
         self.btn_toggle.setText("停止服务" if running else "启动服务")
+        self.txt_guide.setPlainText(self.guide_text())
 
     def save_settings(self) -> None:
         events = ",".join(k for k, cb in self.event_checks.items() if cb.isChecked())
